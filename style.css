@@ -214,3 +214,6 @@ select{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px so
 
 .spinbox{position:absolute;left:0;top:3vh;width:29vw;background:#081430f2;border-radius:2vw;padding:2.4vh 2vw;border-top:1vh solid var(--gold);display:grid;gap:1.4vh;z-index:2}
 .spinbox .qt{font-size:3vw}.spinbox .qt.won{color:var(--gold);font-size:3.6vw}
+
+.allin{margin-top:1.2vh;padding:1.4vh 3vw;border-radius:99px;background:#1f9d55;color:#fff;font-weight:800;font-size:3.2vh;text-align:center;animation:pop .35s}
+@keyframes pop{from{transform:scale(.7);opacity:0}to{transform:none;opacity:1}}

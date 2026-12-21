@@ -43,7 +43,7 @@ rounds:[
  {t:"hilo",q:"Kolik ozdob visí na vánočním stromečku?",unit:"ks"},
  {t:"hilo",q:"Kolik druhů cukroví je letos na stole?",unit:"druhů"}
 ]},
-{name:"Rodinný test",items:[
+{name:"Rodinný test",batch:true,items:[
  {t:"abcd",q:"Které hlavní město je vzdušnou čarou nejblíž Ostravě?",o:["Praha","Bratislava","Vídeň","Varšava"],a:1},
  {t:"num",q:"Kolik metrů měří Sněžka?",a:1603,unit:"m"},
  {t:"who",q:"Kdo z nás dnes vstával nejdřív?"},

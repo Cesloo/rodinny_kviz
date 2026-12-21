@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "17", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "19", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -262,7 +262,7 @@ async function runTV(arg) {
         if (q.t === "abcd") body = `<div class="opts">${q.o.map((o, i) => `<div class="opt"><span class="l">${ABCD[i]}</span><span>${esc(o)}</span></div>`).join("")}</div>`;
         else if (q.t === "hilo") body = `<div class="cols"><div class="col p${q.tipper}"><h3>${esc(P[q.tipper].name)} tipuje</h3><div class="big">${st.tip != null ? fmt(st.tip) + `<small>${esc(q.unit || "")}</small>` : "?"}</div><div class="pts"></div></div><div class="col avg"><h3>Ostatní</h3><div class="big txt">${st.tip != null ? "Je to víc,<br>nebo míň?" : "čekají na tip"}</div><div class="pts"></div></div></div>`;
         else body = `<div></div>`;
-        foot = `<div class="wait">${P.map((p, i) => `<span class="w p${i}${st.answered[i] ? " in" : ""}">${esc(p.name)}</span>`).join("")}</div><div class="tbarw"><i></i></div>`;
+        foot = `<div class="wait">${P.map((p, i) => `<span class="w p${i}${st.answered[i] ? " in" : ""}">${esc(p.name)}</span>`).join("")}</div>${st.q.allin ? '<div class="allin">Všichni odpověděli – můžeme dál</div>' : st.timer.sec ? '<div class="tbarw"><i></i></div>' : ""}`;
       } else if (q.t === "abcd") {
         body = `<div class="opts">${q.o.map((o, i) => `<div class="opt${tr && st.truth === i ? " right" : tr && st.truth != null ? " dim" : ""}"><span class="l">${ABCD[i]}</span><span>${esc(o)}</span><span class="pp">${P.map((p, j) => st.ans[j] === i ? `<span class="tag p${j}">${esc(p.name)}${gain(j) ? " " + gain(j) : ""}</span>` : "").join("")}</span></div>`).join("")}</div>`;
       } else if (q.t === "order") {
@@ -281,6 +281,9 @@ async function runTV(arg) {
         body = `<div class="cols">${cols}</div>`;
       }
       sg.innerHTML = `<div>${meta}<div class="qt">${esc(q.q)}</div></div>${body}<div style="display:grid;gap:1.4vh">${foot}</div>`;
+    } else if (st.phase === "bdone") {
+      tb.innerHTML = `${chips(-1)}`; sg.className = "stage pair";
+      sg.innerHTML = `<div><h1>Všichni mají hotovo</h1><p>Teď se odkryjí odpovědi, otázku po otázce.</p></div>`;
     } else {
       const P = st.players, mx = Math.max(1, ...P.map(p => p.score)), top = Math.max(...P.map(p => p.score));
       tb.innerHTML = `<h2>${st.phase === "end" ? "Konečné pořadí" : "Průběžné skóre"}</h2>`; sg.className = "stage board";
@@ -296,7 +299,7 @@ async function runMod(pair, join) {
   let M = LS.get("rk.mod"), data = LS.get("rk.data") || window.DEMO, bus = null, S, hist = [], QL = [], sel = null, mOrd = [], seen = {}, seenTV = 0, conn = "wait", ready = true;
   const cid = rnd(4);
   const P = () => S.players;
-  function build() { QL = []; let h = 0; (data.rounds || []).forEach((r, ri) => r.items.forEach((it, ii) => QL.push({ ...it, ri, ii, of: r.items.length, part: r.name, scored: r.scored !== false && it.scored !== false && !(it.t === "order" && !it.a && r.scored === false), hi: it.t === "hilo" ? h++ : 0 }))) }
+  function build() { QL = []; let h = 0; (data.rounds || []).forEach((r, ri) => r.items.forEach((it, ii) => QL.push({ ...it, ri, ii, of: r.items.length, part: r.name, batch: !!r.batch, scored: r.scored !== false && it.scored !== false && !(it.t === "order" && !it.a && r.scored === false), hi: it.t === "hilo" ? h++ : 0 }))) }
   const fresh = () => ({ sid: rnd(4), n: 0, title: data.title || "Rodinný kvíz", players: (data.teams || ["Tým 1", "Tým 2"]).map(n => ({ name: n, score: 0 })), phase: "lobby", part: "lobby", pyr: null, az: { order: null, win: [null, null, null], fastDone: false }, fast: null, un: 0, uy: 0, uf: 0, qi: -1, stage: "ask", ans: {}, truth: null, gain: null, tipper: 0, timer: { id: 0, sec: 0, end: 0 }, done: {}, fx: null, fxId: 0 });
   app.innerHTML = `<div class="ph"><div class="center"><h1>Připojuji…</h1></div></div>`;
   { let b; try { b = await anyBroker() } catch (e) { app.innerHTML = `<div class="ph"><div class="center"><h1>Nejde se připojit</h1><p class="note">Zkontroluj internet a načti stránku znovu.</p></div></div>`; return } M = M && M.room === ROOM ? { ...M, b } : { room: ROOM, b }; ready = false }
@@ -323,7 +326,7 @@ async function runMod(pair, join) {
     if (!bus || !ready) return; const now = Date.now(), q = S.phase === "q" ? QL[S.qi] : null, ask = S.stage === "ask";
     const pc = S.pyr && S.pyr.cur ? { ...S.pyr.cur } : null; if (pc && !pc.showA) delete pc.a;
     const st = { sid: S.sid, n: ++S.n, title: S.title, azName: data.azName || "AZ-kvíz", link, phase: S.phase, players: P().map((p, i) => ({ name: p.name, score: p.score, on: now - (seen[i] || 0) < 13000 })), pyr: S.pyr ? { cells: S.pyr.cells, turn: S.pyr.turn, win: S.pyr.win, cur: pc, pl: S.pyr.pl, rows: S.pyr.rows, label: S.pyr.label, sel: S.pyr.sel ?? null } : null, az: S.az, mapr: S.mapr ? { pl: S.mapr.pl, ok: S.mapr.ok, i: S.mapr.i, score: S.mapr.score, stage: S.mapr.stage, done: S.mapr.done, q: S.mapr.stage === "ask" ? mq()[0] : null, a: S.mapr.stage === "ask" && S.mapr.showA ? mq()[1] : null } : null, spin: S.spin ? { ...S.spin, list: data.prizes || PRIZES } : null, fast: S.fast ? { pl: S.fast.pl, n: S.fast.n, ok: S.fast.ok, on: S.fast.on, q: S.fast.cur[0] } : null, timer: { id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - now) / 1000) }, fx: S.fx, fxId: S.fxId };
-    if (q) Object.assign(st, { q: { id: S.qi, t: q.t, q: q.q, o: q.o, items: q.items || data.names, unit: q.unit, part: q.part, ii: q.ii, of: q.of, scored: q.scored, tipper: S.tipper }, stage: S.stage, answered: P().map((_, i) => S.ans[i] != null), ans: ask ? {} : S.ans, tip: q.t === "hilo" ? S.ans[S.tipper] ?? null : null, truth: S.stage === "truth" ? S.truth : null, gain: S.stage === "truth" ? S.gain : null, names: data.names });
+    if (q) Object.assign(st, { q: { id: S.qi, t: q.t, q: q.q, o: q.o, items: q.items || data.names, unit: q.unit, part: q.part, ii: q.ii, of: q.of, scored: q.scored, tipper: S.tipper, wait: !!(inBatch() && S.qi === QL.indexOf(q)), allin: !!(inBatch() && allIn()) }, stage: S.stage, answered: P().map((_, i) => S.ans[i] != null), ans: ask ? {} : S.ans, tip: q.t === "hilo" ? S.ans[S.tipper] ?? null : null, truth: S.stage === "truth" ? S.truth : null, gain: S.stage === "truth" ? S.gain : null, names: data.names });
     bus.pub("s", st, true);
   }
   function commit() { S.rev = Math.max(Date.now(), (S.rev || 0) + 1); save(); render(); pubState(); if (bus && ready) bus.pub("ms", { cid, rev: S.rev, S }, true) }
@@ -349,7 +352,7 @@ async function runMod(pair, join) {
 
   /* --- kvíz --- */
   const DUR = { abcd: 25, who: 20, num: 40, hilo: 45, order: 75 };
-  function startQ(i) { mOrd = []; act(() => { const q = QL[i]; S.phase = "q"; S.part = q.ri; S.qi = i; S.stage = "ask"; S.ans = {}; S.truth = q.a ?? null; S.gain = null; S.tipper = q.hi % P().length; setTimer(DUR[q.t] || 30); fx("open") }); const q0 = QL[i]; say(q0.q + (q0.t === "abcd" ? " " + q0.o.map((o, j) => ABCD[j] + ": " + o).join(". ") + "." : "")) }
+  function startQ(i) { mOrd = []; act(() => { const q = QL[i]; S.phase = "q"; S.part = q.ri; S.qi = i; S.stage = "ask"; S.ans = {}; S.truth = q.a ?? null; S.gain = null; S.tipper = q.hi % P().length; setTimer(q.batch ? 0 : DUR[q.t] || 30); if (q.batch) { if (!(S.batch && S.batch.ri === q.ri && !S.batch.eval)) S.batch = { ri: q.ri, store: {}, eval: false } } else S.batch = null; fx("open") }); const q0 = QL[i]; say(q0.q + (q0.t === "abcd" ? " " + q0.o.map((o, j) => ABCD[j] + ": " + o).join(". ") + "." : "")) }
   function score(q) {
     const g = P().map(() => 0), a = S.ans, t = S.truth; if (!q.scored || t == null) return g;
     if (q.t === "abcd" || q.t === "who") P().forEach((_, i) => { if (a[i] === t) g[i] = 2 });
@@ -360,7 +363,13 @@ async function runMod(pair, join) {
   }
   const showAns = () => act(() => { S.stage = "answers"; setTimer(0); fx("show") });
   function setTruth(v) { act(() => { const q = QL[S.qi]; S.truth = v; S.stage = "truth"; S.gain = score(q); S.gain.forEach((x, i) => P()[i].score += x); S.done[S.qi] = 1; lg(q.part + ": " + q.q + " | správně: " + (v == null ? "–" : un(ansText(q, v))) + " | " + P().map((p, i) => p.name + ": " + (S.ans[i] == null ? "–" : un(ansText(q, S.ans[i]))) + (S.gain[i] ? " (+" + S.gain[i] + ")" : "")).join("; ")); fx(v == null ? "show" : "ok") }) }
-  function nextQ() { const i = S.qi + 1; if (QL[i] && QL[i].ri === QL[S.qi].ri) startQ(i); else act(() => { S.phase = "score"; S.part = "score" }) }
+  const inBatch = () => S.batch && !S.batch.eval && S.phase === "q" && S.stage === "ask" && QL[S.qi] && QL[S.qi].batch;
+  function advanceBatch() { if (!inBatch()) return; const cur = S.qi; S.batch.store[cur] = { ...S.ans }; const nx = cur + 1; if (QL[nx] && QL[nx].ri === QL[cur].ri) startQ(nx); else act(() => { S.phase = "bdone"; setTimer(0); fx("show") }) }
+  const allIn = () => { const now = Date.now(), on = P().map((_, i) => now - (seen[i] || 0) < 20000 || S.ans[i] != null); return on.some(x => x) && on.every((x, i) => !x || S.ans[i] != null) };
+  const evalKeys = () => Object.keys(S.batch.store).map(Number).sort((a, b) => a - b);
+  function evalShow(i) { mOrd = []; act(() => { S.batch.eval = true; S.phase = "q"; S.part = QL[i].ri; S.qi = i; S.stage = "answers"; S.ans = { ...S.batch.store[i] }; S.truth = QL[i].a ?? null; S.gain = null; setTimer(0); fx("show") }) }
+  function evalNext() { const ks = evalKeys(), nx = ks[ks.indexOf(S.qi) + 1]; if (nx != null) evalShow(nx); else act(() => { S.batch = null; S.phase = "score"; S.part = "score"; fx("win") }) }
+  function nextQ() { if (S.batch && S.batch.eval) return evalNext(); const i = S.qi + 1; if (QL[i] && QL[i].ri === QL[S.qi].ri) startQ(i); else act(() => { S.phase = "score"; S.part = "score" }) }
 
   /* --- vykreslení --- */
   function sheet(h) { const s = $("sheet"); s.innerHTML = `<div class="box">${h}</div>`; s.className = "sheet" }
@@ -429,7 +438,8 @@ async function runMod(pair, join) {
         if (q.a != null) h += `<div class="an"><small>Správná odpověď</small>${ansText(q, q.a)}</div>`; else h += `<p class="note">${q.scored ? "Pravdu řekne někdo u stolu, zadáš ji po odhalení tipů." : "Bez správné odpovědi, jen k diskuzi."}</p>`;
         if (q.t === "hilo") h += `<p class="note">Tipuje ${esc(P()[S.tipper].name)}, ostatní volí víc/míň.</p>`;
         h += `<div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${S.ans[i] == null ? "…" : ansText(q, S.ans[i])}${S.stage === "truth" && S.gain && S.gain[i] ? " · +" + S.gain[i] : ""}</b></div>`).join("")}</div>`;
-        if (S.stage === "ask") h += `<div class="tbarw"><i></i></div><button class="prim" data-act="showans">Odhalit odpovědi (${got}/${P().length})</button><button data-act="qtimer">Znovu spustit čas</button>`;
+        if (S.stage === "ask" && q.batch && S.batch && !S.batch.eval) h += (allIn() ? `<div class="winm">Všichni odpověděli – můžeme dál</div>` : `<p class="note">Odpovědělo ${got} z ${P().length}. Odpovědi se odkryjí až na konci.</p>`) + `<button class="${allIn() ? "prim" : ""}" data-act="bnext">${QL[S.qi + 1] && QL[S.qi + 1].ri === q.ri ? "Další otázka" : "Konec testu"}</button>`;
+        else if (S.stage === "ask") h += `<div class="tbarw"><i></i></div><button class="prim" data-act="showans">Odhalit odpovědi (${got}/${P().length})</button><button data-act="qtimer">Znovu spustit čas</button>`;
         else if (S.stage === "answers") {
           if (q.a != null) h += `<button class="prim" data-act="truthK">Ukázat správnou odpověď</button>`;
           else {
@@ -439,9 +449,10 @@ async function runMod(pair, join) {
             else if (q.t === "order" && q.scored) h += `<p class="note">Správné pořadí: ťukej jména od prvního.</p><div class="ord">${names.map((_, j) => `<div class="slot"><b>${j + 1}.</b><span>${esc(mOrd[j] || "")}</span></div>`).join("")}</div><div class="pool">${names.filter(n => !mOrd.includes(n)).map(n => `<button data-act="mord" data-k="${esc(n)}">${esc(n)}</button>`).join("")}</div><div class="row"><button data-act="mordx">Smazat</button><button class="bok" data-act="truthO" ${mOrd.length === names.length ? "" : "disabled"}>Potvrdit pořadí</button></div>`;
             h += q.scored ? `<button data-act="truthX">Přeskočit bez bodů</button>` : `<button class="prim" data-act="truthX">Hotovo</button>`;
           }
-        } else h += `<button class="prim" data-act="next">${QL[S.qi + 1] && QL[S.qi + 1].ri === q.ri ? "Další otázka" : "Konec kola – skóre"}</button>`;
+        } else h += `<button class="prim" data-act="next">${S.batch && S.batch.eval ? (evalKeys().indexOf(S.qi) < evalKeys().length - 1 ? "Další otázka k vyhodnocení" : "Konec vyhodnocení – skóre") : QL[S.qi + 1] && QL[S.qi + 1].ri === q.ri ? "Další otázka" : "Konec kola – skóre"}</button>`;
         h += `</div>`;
       }
+      if (S.batch && S.batch.ri === S.part && !S.batch.eval && Object.keys(S.batch.store).length) h += `<div class="winm">${S.phase === "bdone" ? "Všichni mají hotovo." : "Zodpovězeno otázek: " + Object.keys(S.batch.store).length + "."}<button class="prim" data-act="beval" style="margin-top:10px;background:#08132e;color:#fff">Spustit vyhodnocení</button></div>`;
       h += `<div class="ql">${QL.map((x, i) => x.ri === S.part ? `<button data-act="startq" data-k="${i}" class="${S.done[i] ? "dn" : ""}"><i>${x.ii + 1}.</i><span>${esc(x.q)}</span></button>` : "").join("")}</div>`;
     }
     h += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="set">Nastavení</button></div>`;
@@ -474,7 +485,7 @@ async function runMod(pair, join) {
       fok: () => fNext(true), fbad: () => fNext(false), fdone: () => act(() => { S.fast = null; S.phase = "az" }),
       azreset: () => sheet(`<h3>Začít AZ-kvíz od začátku?</h3><p class="note">Smaže výsledky semifinále i finále. Body zůstanou.</p><div class="big2"><button class="bbad" data-act="azresetY">Ano</button><button data-act="x">Ne</button></div>`),
       azresetY: () => { closeSheet(); act(() => { S.az = { order: null, win: [null, null, null], fastDone: false }; S.pyr = null; S.fast = null; S.mapr = null; S.spin = null; S.phase = "az" }) },
-      startq: () => startQ(+k), showans: showAns, qtimer: () => act(() => setTimer(DUR[QL[S.qi].t] || 30)),
+      startq: () => startQ(+k), bnext: advanceBatch, beval: () => evalShow(evalKeys()[0]), showans: showAns, qtimer: () => act(() => setTimer(DUR[QL[S.qi].t] || 30)),
       truthK: () => setTruth(QL[S.qi].a), truthN: () => { const v = num($("tin").value); if (v === null) { $("tin").focus(); return } $("tin").blur(); setTruth(v) },
       truthW: () => setTruth(k), truthA: () => setTruth(+k), truthO: () => { const v = mOrd.slice(); mOrd = []; setTruth(v) }, truthX: () => { setTruth(null) },
       mord: () => { mOrd.push(k); render() }, mordx: () => { mOrd = []; render() }, next: nextQ,
@@ -561,6 +572,7 @@ async function runPlayer(arg) {
     const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div>`;
     let h = head;
     if (st.phase === "lobby") h += `<div class="center"><h1>Jste ve hře</h1><p class="note">Sledujte televizi, za chvíli začínáme.</p></div>`;
+    else if (st.phase === "bdone") h += `<div class="center"><h1>Hotovo</h1><p class="note">Odpovědi se teď odkryjí na televizi.</p></div>`;
     else if (["pyr", "az", "fast", "map", "spin"].includes(st.phase)) h += `<div class="center"><h1>${esc(st.azName || "AZ-kvíz")}</h1><p class="note">Hraje se nahlas, sledujte televizi.</p></div>`;
     else if (st.phase === "score" || st.phase === "end") h += `<div class="center"><h1>${P[me].score} bodů</h1><p class="note">Pořadí je na televizi.</p></div>`;
     else {
