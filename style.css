@@ -182,3 +182,5 @@ input{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px sol
 .nav{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .nav button{min-height:46px;font-size:15px;background:#0a1a3f;font-weight:600}
 .nav button.on{background:var(--gold);color:#08132e}
+
+.cell.pick polygon{fill:var(--gold)}.cell.pick text{fill:#3a2a00}
