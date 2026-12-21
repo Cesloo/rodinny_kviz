@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "19", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "20", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -317,7 +317,7 @@ async function runMod(pair, join) {
   const applyData = d => { data = d; LS.set("rk.data", d); build(); hist = []; reset(); S.part = "lobby"; S.phase = "lobby"; commit(); pubData() };
   const famTry = async (pw, manual) => { try { const d = await famLoad(pw); LS.set("rk.fampw", pw.trim().toLowerCase()); famMsg = ""; if (JSON.stringify(d) !== JSON.stringify(data)) { if (manual || !(S.log && S.log.length)) applyData(d); else { famNew = d; render() } } else render() } catch (e) { if (manual) { famMsg = "Heslo nesedí, zkus to znovu."; render() } } };
   let tts = LS.get("rk.tts") || { on: false, where: "tv", key: "", voice: "" };
-  const say = text => { if (!tts.on || !tts.key || !tts.voice) return; if (tts.where === "mod") speak(tts, text); else if (bus) bus.pub("say", { text, key: tts.key, voice: tts.voice }) };
+  const say = text => { if (tts.off || !tts.key || !tts.voice) return; if (tts.where === "mod") speak(tts, text); else if (bus) bus.pub("say", { text, key: tts.key, voice: tts.voice }) };
   const save = () => LS.set("rk.mod", { room: M.room, b: M.b, S, hist: hist.slice(-25) });
   save();
   const link = BASE + "#p", modLink = BASE + "#m", tvLink = BASE + "#tv";
@@ -347,7 +347,7 @@ async function runMod(pair, join) {
   const mapData = () => data.map && data.map.length === OKR.length ? data.map : OKR.map(o => o.q);
   const mq = () => mapData()[S.mapr.ok][S.mapr.i];
   const mAns = ok => act(() => { const m = S.mapr; lg("Mapa kraje, " + OKR[m.ok].n + ": " + (ok ? "správně" : "špatně") + " – " + mq()[0]); if (ok) { m.score++; P()[m.pl].score++ } fx(ok ? "ok" : "bad"); m.showA = false; if (m.i < 4) { m.i++; setTimer(20) } else { m.stage = "done"; m.done[m.ok] = m.score; setTimer(0) } });
-  const fNext = ok => { const f = S.fast; if (!f || !f.on) return; act(() => { f.n++; if (ok) f.ok++; f.cur = deck("fast", "uf"); fx(ok ? "ok" : "bad") }) };
+  const fNext = ok => { const f = S.fast; if (!f || !f.on) return; act(() => { f.n++; if (ok) f.ok++; f.cur = deck("fast", "uf"); fx(ok ? "ok" : "bad") }); say(S.fast.cur[0]) };
   setInterval(() => { const f = S.fast; if (ready && f && f.on && Date.now() >= S.timer.end) act(() => { f.on = false; P()[f.pl].score += f.ok; S.az.fastDone = true; setTimer(0); lg("Rychlá minuta: " + P()[f.pl].name + " " + f.ok + " správně z " + f.n); fx("win") }) }, 250);
 
   /* --- kvíz --- */
@@ -471,7 +471,7 @@ async function runMod(pair, join) {
       draw: () => act(() => { const o = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = crypto.getRandomValues(new Uint8Array(1))[0] % (i + 1);[o[i], o[j]] = [o[j], o[i]] } S.az.order = o; S.phase = "az"; lg("Los: " + P()[o[0]].name + " × " + P()[o[1]].name + ", " + P()[o[2]].name + " × " + P()[o[3]].name); fx("show") }),
       play: () => { sel = null; act(() => { if (!S.az.order) S.az.order = P().map((_, i) => i); S.pyr = newPyr(+k); S.phase = "pyr"; fx("open") }) },
       pback: () => act(() => { const p = S.pyr; S.az.win[p.m] = p.pl[p.win]; S.pyr = null; S.phase = "az" }),
-      fstart: () => act(() => { S.fast = { pl: S.az.win[2], n: 0, ok: 0, on: true, cur: deck("fast", "uf") }; S.phase = "fast"; setTimer(60); fx("open") }),
+      fstart: () => { act(() => { S.fast = { pl: S.az.win[2], n: 0, ok: 0, on: true, cur: deck("fast", "uf") }; S.phase = "fast"; setTimer(60); fx("open") }); say(S.fast.cur[0]) },
       mstart: () => act(() => { S.mapr = { pl: S.az.win[2], ok: null, i: 0, score: 0, stage: "pick", done: {}, showA: false }; S.phase = "map"; fx("open") }),
       mpick: () => { act(() => { const m = S.mapr; m.ok = +k; m.i = 0; m.score = 0; m.stage = "ask"; m.showA = false; setTimer(20); fx("open") }); say(mq()[0]) },
       mok: () => { mAns(true); if (S.mapr.stage === "ask") say(mq()[0]) }, mbad: () => { mAns(false); if (S.mapr.stage === "ask") say(mq()[0]) },
@@ -496,13 +496,13 @@ async function runMod(pair, join) {
       qr: () => sheet(`<h3>Kód pro hráče</h3><div class="qr">${qrSvg(link)}</div><button data-act="plink">Zkopírovat odkaz</button><button data-act="x">Zavřít</button>`),
       plink: () => { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => { }); el.textContent = "Zkopírováno" },
       clink: () => { navigator.clipboard && navigator.clipboard.writeText(BASE + "#c").catch(() => { }); el.textContent = "Zkopírováno" },
-      tsave: () => { tts = { on: $("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); $("tmsg").textContent = "Uloženo." },
+      tsave: () => { tts = { off: !$("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); $("tmsg").textContent = "Uloženo." },
       ttest: async () => { A.tsave(); const t = "Dobrý večer, vítejte u Klimkovického á zet kvízu."; if (tts.where === "mod") { $("tmsg").textContent = "Zkouším…"; $("tmsg").textContent = (await speak(tts, t)) || "Přehráno." } else { if (bus) bus.pub("say", { text: t, key: tts.key, voice: tts.voice }); $("tmsg").textContent = "Odesláno na televizi. Pokud nic nezazní, přepni přehrávání na ovladač." } },
       mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
       tvlink: () => { navigator.clipboard && navigator.clipboard.writeText(tvLink).catch(() => { }); el.textContent = "Zkopírováno" },
       set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první čtyři hrají AZ-kvíz)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
         <label>Sada otázek: ${esc(data.title || "")} (${(data.pyr || []).length} do pyramidy, ${QL.length} v kolech)<input type="file" id="qf" accept=".json,application/json"></label><button data-act="qdemo">Vrátit ukázkové otázky</button>
-        <h3>Čtení otázek hlasem (ElevenLabs)</h3><label><span><input type="checkbox" id="ton" ${tts.on ? "checked" : ""} style="width:auto"> Číst otázky nahlas</span></label><label>API klíč z ElevenLabs (zůstane jen v tomto zařízení)<input type="password" id="tk" value="${esc(tts.key)}" autocomplete="off"></label><label>ID hlasu (Voice ID)<input id="tv" value="${esc(tts.voice)}" autocomplete="off"></label><label>Přehrávat<select id="twh"><option value="tv" ${tts.where === "tv" ? "selected" : ""}>na televizi</option><option value="mod" ${tts.where === "mod" ? "selected" : ""}>na tomto zařízení</option></select></label><div class="row"><button data-act="tsave">Uložit hlas</button><button data-act="ttest">Vyzkoušet</button></div><p class="note" id="tmsg"></p>
+        <h3>Čtení otázek hlasem (ElevenLabs)</h3><label><span><input type="checkbox" id="ton" ${tts.off ? "" : "checked"} style="width:auto"> Číst otázky nahlas</span></label><label>API klíč z ElevenLabs (zůstane jen v tomto zařízení)<input type="password" id="tk" value="${esc(tts.key)}" autocomplete="off"></label><label>ID hlasu (Voice ID)<input id="tv" value="${esc(tts.voice)}" autocomplete="off"></label><label>Přehrávat<select id="twh"><option value="tv" ${tts.where === "tv" ? "selected" : ""}>na televizi</option><option value="mod" ${tts.where === "mod" ? "selected" : ""}>na tomto zařízení</option></select></label><div class="row"><button data-act="tsave">Uložit hlas</button><button data-act="ttest">Vyzkoušet</button></div><p class="note" id="tmsg"></p>
         <button class="bbad" data-act="new">Nová hra (smaže skóre)</button><button data-act="x">Zavřít</button>`),
       psave: () => { const n = P().map((p, i) => ($("pn" + i).value.trim() || p.name)); closeSheet(); act(() => { n.forEach((x, i) => P()[i].name = x) }) },
       padd: () => { act(() => { P().push({ name: "Hráč " + (P().length + 1), score: 0 }) }); A.set() }, pdel: () => { act(() => { P().pop() }); A.set() },
