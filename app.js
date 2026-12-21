@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "14", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "15", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -201,7 +201,7 @@ async function runTV(arg) {
   bus.pub("w", { k: "tvhello" });
   function cams() { const on = st && st.phase === "pyr" && st.pyr; [0, 1].forEach(i => { const el = $("cam" + i); el.classList.toggle("hide", !(on && streams[i])); if (on) el.querySelector("span").textContent = st.players[st.pyr.pl[i]].name }) }
   bus.on("say", m => { if (started) speak(m, m.text) });
-  let spi = 0; setInterval(() => { const el = $("spinv"); if (el && st && st.spin && st.spin.on && !st.spin.prize) { const L = st.spin.list || PRIZES; spi = (spi + 1 + Math.floor(Math.random() * (L.length - 1))) % L.length; el.textContent = L[spi]; if (started) beep(700 + (spi % 4) * 80, .04, "square", .04) } }, 110);
+  let spi = -1; setInterval(() => { if (!(st && st.phase === "spin" && st.spin && st.spin.on && !st.spin.prize)) return; const cs = document.querySelectorAll("#stg .cell"); if (!cs.length) return; if (cs[spi]) cs[spi].classList.remove("pick", "on"); spi = (spi + 1 + Math.floor(Math.random() * (cs.length - 1))) % cs.length; cs[spi].classList.add("pick", "on"); if (started) beep(600 + (spi % 6) * 70, .04, "square", .04) }, 120);
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
   setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "verze " + VER + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
   $("conn").textContent = "verze " + VER;
@@ -230,8 +230,8 @@ async function runTV(arg) {
       sg.innerHTML = `<div class="mapw">${mapSVG(m)}</div><div class="mapq">${m.stage === "pick" ? `<div class="qt">Vyber si okres</div><p>Ke každému okresu je pět otázek: ${CATS.map(esc).join(", ").toLowerCase()}.</p>` : m.stage === "ask" ? `<div class="meta"><span>${esc(OKR[m.ok].n)} · ${m.i + 1}/5 · ${esc(CATS[m.i])}</span><span>Správně: <b>${m.score}</b></span></div><div class="qt">${esc(m.q)}</div>${m.a ? `<div class="ansl">${esc(m.a)}</div>` : ""}` : `<div class="qt">${esc(OKR[m.ok].n)}: ${m.score} z 5</div><p>${esc(P[m.pl].name)}: +${m.score} b</p>`}</div>`;
     } else if (st.phase === "spin" && st.spin) {
       const sp = st.spin, P = st.players;
-      tb.innerHTML = `<h2>Losování výhry · ${esc(P[sp.pl].name)}</h2>`; sg.className = "stage spin";
-      sg.innerHTML = sp.prize ? `<div><p>${esc(P[sp.pl].name)} vyhrává</p><h1 class="won">${esc(sp.prize)}</h1></div>` + flakes() : `<div><p>${sp.on ? "Soutěžící se nedívá a řekne STOP" : "Soutěžící se otočí zády k televizi"}</p><h1 id="spinv">${sp.on ? "" : "?"}</h1></div>`;
+      tb.innerHTML = `<h2>Losování výhry · ${esc(P[sp.pl].name)}</h2>`; sg.className = "stage";
+      sg.innerHTML = pyrSVG({ rows: 6, cells: Array(21).fill(null), cur: null }, sp.prize ? sp.k : -1, false) + (sp.prize ? `<div class="spinbox"><div class="meta"><span>Pole ${sp.k + 1} · <b>${esc(P[sp.pl].name)}</b> vyhrává</span></div><div class="qt won">${esc(sp.prize)}</div></div>` + flakes() : `<div class="spinbox"><div class="qt">${sp.on ? "Řekni STOP!" : "Pod každým polem je jedna výhra. Která bude tvoje?"}</div></div>`);
     } else if (st.phase === "fast" && st.fast) {
       const f = st.fast, P = st.players;
       tb.innerHTML = `<h2>Rychlá minuta · ${esc(P[f.pl].name)}</h2>`; sg.className = "stage quiz";
@@ -380,8 +380,8 @@ async function runMod(pair, join) {
         const sp = S.spin;
         h += `<div class="qc"><div class="st"><span>Losování výhry · ${nm(sp.pl)}</span></div>`;
         if (sp.prize) h += `<div class="q">Výhra: ${esc(sp.prize)}</div><div class="row"><button data-act="sstart">Losovat znovu</button><button class="bok" data-act="send">Hotovo</button></div>`;
-        else if (sp.on) h += `<div class="q">Výhry běží na televizi. Až soutěžící řekne STOP, zmáčkni to.</div><button class="prim" data-act="sstop">STOP</button>`;
-        else h += `<div class="q">Soutěžící se otočí zády k televizi. Diváci výhry uvidí, on ne.</div><button class="prim" data-act="sstart">Spustit losování</button><button data-act="send">Zrušit</button>`;
+        else if (sp.on) h += `<div class="q">Světlo běhá po pyramidě. Až soutěžící řekne STOP, zmáčkni to.</div><button class="prim" data-act="sstop">STOP</button>`;
+        else h += `<div class="q">Po pyramidě začne běhat světlo. Soutěžící řekne STOP a pole ukáže výhru.</div><button class="prim" data-act="sstart">Spustit losování</button><button data-act="send">Zrušit</button>`;
         h += `</div>`;
       } else if (f) {
         h += `<div class="qc"><div class="st"><span>Rychlá minuta · ${nm(f.pl)} · správně ${f.ok} z ${f.n}</span><span class="tnum"></span></div>`;
@@ -401,7 +401,7 @@ async function runMod(pair, join) {
         const br = bracket(S.az, P()), nx = nextMatch(), started = S.az.win.some(w => w != null);
         h += `<div class="qc"><div class="q">Pavouk AZ-kvízu</div><div class="al">${br.map((m, j) => m ? `<div><span>${MATCH[j]}</span><b>${nm(m[0])} × ${nm(m[1])}${S.az.win[j] != null ? " → " + nm(S.az.win[j]) : ""}</b></div>` : "").join("")}</div>${P().length >= 4 && !started ? `<button data-act="draw">${S.az.order ? "Losovat znovu" : "Losovat dvojice"}</button>` : ""}</div>`;
         if (nx >= 0) h += `<button class="prim" data-act="play" data-k="${nx}">Hrát: ${MATCH[nx]} (${nm(br[nx][0])} × ${nm(br[nx][1])})</button>`;
-        else h += `<div class="winm">AZ-kvíz vyhrál ${nm(S.az.win[2])}. Teď hraje sám o bonusy:</div><button class="prim" data-act="fstart">Rychlá minuta${S.az.fastDone ? " (znovu)" : ""}</button><p class="note">60 sekund, co nejvíc otázek. Každá správná je bod.</p><button class="prim" data-act="mstart">Mapa kraje</button><p class="note">Vybere si okres a dostane k němu pět otázek. Každá správná je bod.</p><button class="prim" data-act="sopen">Losování výhry</button><p class="note">Výhry běží na televizi, soutěžící je nevidí a řekne stop.</p>`;
+        else h += `<div class="winm">AZ-kvíz vyhrál ${nm(S.az.win[2])}. Teď hraje sám o bonusy:</div><button class="prim" data-act="fstart">Rychlá minuta${S.az.fastDone ? " (znovu)" : ""}</button><p class="note">60 sekund, co nejvíc otázek. Každá správná je bod.</p><button class="prim" data-act="mstart">Mapa kraje</button><p class="note">Vybere si okres a dostane k němu pět otázek. Každá správná je bod.</p><button class="prim" data-act="sopen">Losování výhry</button><p class="note">Světlo běhá po polích pyramidy, soutěžící řekne stop a pole ukáže výhru.</p>`;
         if (started) h += `<button data-act="azreset">Začít AZ-kvíz od začátku</button>`;
       }
     } else if (S.part === "score") {
@@ -457,7 +457,7 @@ async function runMod(pair, join) {
       mend: () => act(() => { S.mapr = null; S.phase = "az" }),
       sopen: () => act(() => { S.spin = { pl: S.az.win[2], on: false, prize: null }; S.phase = "spin" }),
       sstart: () => act(() => { S.spin.on = true; S.spin.prize = null; fx("open") }),
-      sstop: () => act(() => { const L = data.prizes || PRIZES; S.spin.on = false; S.spin.prize = L[crypto.getRandomValues(new Uint32Array(1))[0] % L.length]; lg("Losování výhry: " + P()[S.spin.pl].name + " vyhrává " + S.spin.prize); fx("win") }),
+      sstop: () => act(() => { const L = data.prizes || PRIZES; const rv = crypto.getRandomValues(new Uint32Array(2)); S.spin.on = false; S.spin.k = rv[1] % 21; S.spin.prize = L[rv[0] % L.length]; lg("Losování výhry: " + P()[S.spin.pl].name + " vyhrává " + S.spin.prize); fx("win") }),
       send: () => act(() => { S.spin = null; S.phase = "az" }),
       fok: () => fNext(true), fbad: () => fNext(false), fdone: () => act(() => { S.fast = null; S.phase = "az" }),
       azreset: () => sheet(`<h3>Začít AZ-kvíz od začátku?</h3><p class="note">Smaže výsledky semifinále i finále. Body zůstanou.</p><div class="big2"><button class="bbad" data-act="azresetY">Ano</button><button data-act="x">Ne</button></div>`),

@@ -211,3 +211,6 @@ select{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px so
 .spin p{font-size:2.4vw;color:var(--mut)}
 .spin h1{font-size:7vw;font-weight:800;color:var(--gold);min-height:1.2em;line-height:1.1}
 .spin h1.won{font-size:8vw;animation:up .5s ease-out}
+
+.spinbox{position:absolute;left:0;top:3vh;width:29vw;background:#081430f2;border-radius:2vw;padding:2.4vh 2vw;border-top:1vh solid var(--gold);display:grid;gap:1.4vh;z-index:2}
+.spinbox .qt{font-size:3vw}.spinbox .qt.won{color:var(--gold);font-size:3.6vw}
