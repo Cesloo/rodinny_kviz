@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "9", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "10", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && t !== VER) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -164,6 +164,7 @@ async function runTV(arg) {
   app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="cam p0 hide" id="cam0"><video autoplay playsinline muted></video><span></span></div><div class="cam p1 hide" id="cam1"><video autoplay playsinline muted></video><span></span></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
   $("gob").onclick = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume() } catch (e) { } try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => { }) } catch (e) { } started = true; $("go").classList.add("hide") };
   $("gob").focus();
+  $("stg").className = "stage lobby"; $("stg").innerHTML = `<div><h1>Rodinný kvíz</h1><p>Čeká se na moderátora. Naskenujte kód „Moderátor“.</p></div>${codes(true)}`;
 
   let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
   $("got").textContent = "Čekám na moderátora…";
