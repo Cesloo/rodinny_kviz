@@ -1,6 +1,6 @@
 /* Ukázková (veřejná) sada otázek. Rodinnou sadu si moderátor nahraje ze souboru v Nastavení. */
 window.DEMO={
-title:"Rodinný kvíz",
+title:"ukázkové",
 teams:["Hráč 1","Hráč 2","Hráč 3","Hráč 4"],
 names:["Mamka","Taťka","Syn","Dcera","Zeť"],
 pyr:[
