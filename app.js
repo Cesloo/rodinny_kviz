@@ -100,6 +100,23 @@ setInterval(() => {
   if (T.sound && T.end && !T.done) { const s = Math.ceil(rem); if (s <= 3 && s > 0 && s < T.last) { T.last = s; SND.tick() } if (rem <= 0) { T.done = true; SND.end() } }
 }, 100);
 
+/* ---------- kamery (WebRTC) a hlas (ElevenLabs) ---------- */
+const RTC = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] };
+const iceDone = pc => new Promise(res => { if (pc.iceGatheringState === "complete") return res(); const t = setTimeout(res, 2500); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res() } }) });
+const ttsCache = new Map(); let ttsAudio = null;
+async function speak(c, text) {
+  if (!c || !c.key || !c.voice || !text) return "Chybí klíč nebo hlas.";
+  try {
+    let url = ttsCache.get(c.voice + text);
+    if (!url) {
+      const r = await fetch("https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(c.voice) + "?output_format=mp3_44100_128", { method: "POST", headers: { "xi-api-key": c.key, "Content-Type": "application/json", "Accept": "audio/mpeg" }, body: JSON.stringify({ text, model_id: "eleven_multilingual_v2" }) });
+      if (!r.ok) return "ElevenLabs odpověděl chybou " + r.status + (r.status === 401 ? " (špatný klíč)" : r.status === 404 ? " (špatné ID hlasu)" : "");
+      url = URL.createObjectURL(await r.blob()); ttsCache.set(c.voice + text, url);
+    }
+    if (ttsAudio) ttsAudio.pause(); ttsAudio = new Audio(url); await ttsAudio.play(); return "";
+  } catch (e) { return "Nepodařilo se přehrát: " + (e.message || e) }
+}
+
 /* ---------- společné vykreslení odpovědí ---------- */
 const DIR = { up: "VÍC", down: "MÍŇ" };
 function ansText(q, v) {
@@ -146,9 +163,9 @@ async function runTV(arg) {
   }
   const [secret, bs] = arg.split("."), b = +bs || 0;
   let st = null, lastN = -1, sid = null, lastFx = -1, started = false, lastAt = 0;
-  const code = joinCode(secret, b), pLink = BASE + "#p=" + secret + "." + b, mLink = BASE + "#m=" + secret + "." + b;
-  const codes = big => `<div class="codes${big ? " big" : ""}"><div><div class="qr" data-url="${esc(pLink)}">${qrSvg(pLink)}</div><div class="qcap">Hráči</div></div><div><div class="qr" data-url="${esc(mLink)}">${qrSvg(mLink)}</div><div class="qcap">Moderátor</div></div></div>`;
-  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="over hide" id="cod"><div><h1 style="font-size:4vw">Připojení ke hře</h1>${codes(true)}<p>Notebook: ${esc(location.host + location.pathname)} · kód hry <b>${code}</b></p><p>Zavřete kliknutím nebo tlačítkem OK.</p></div></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
+  const code = joinCode(secret, b), pLink = BASE + "#p=" + secret + "." + b, mLink = BASE + "#m=" + secret + "." + b, cLink = BASE + "#c=" + secret + "." + b;
+  const codes = big => `<div class="codes${big ? " big" : ""}"><div><div class="qr" data-url="${esc(pLink)}">${qrSvg(pLink)}</div><div class="qcap">Hráči</div></div><div><div class="qr" data-url="${esc(mLink)}">${qrSvg(mLink)}</div><div class="qcap">Moderátor</div></div>${big ? `<div><div class="qr" data-url="${esc(cLink)}">${qrSvg(cLink)}</div><div class="qcap">Kamera</div></div>` : ""}</div>`;
+  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="cam p0 hide" id="cam0"><video autoplay playsinline muted></video><span></span></div><div class="cam p1 hide" id="cam1"><video autoplay playsinline muted></video><span></span></div><div class="over hide" id="cod"><div><h1 style="font-size:4vw">Připojení ke hře</h1>${codes(true)}<p>Notebook: ${esc(location.host + location.pathname)} · kód hry <b>${code}</b></p><p>Zavřete kliknutím nebo tlačítkem OK.</p></div></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
   $("gob").onclick = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume() } catch (e) { } try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => { }) } catch (e) { } started = true; $("go").classList.add("hide") };
   $("gob").focus();
   const tog = () => { if (started) $("cod").classList.toggle("hide") };
@@ -162,6 +179,21 @@ async function runTV(arg) {
   bus.on("md", m => { if (m.data && m.cid !== "tv") { cmd = { cid: "tv", data: m.data }; LS.set("rk.tvmd." + secret, cmd) } });
   bus.on("mq", m => { if (m.from !== "tv") setTimeout(() => { if (cms) bus.pub("ms", cms); if (cmd) bus.pub("md", cmd) }, 500) });
   bus.pub("mq", { from: "tv" });
+  const pcs = {}, streams = [null, null];
+  bus.on("w", async m => {
+    if (m.k !== "offer" || !(m.slot === 0 || m.slot === 1)) return;
+    try {
+      if (pcs[m.id]) pcs[m.id].close();
+      const pc = pcs[m.id] = new RTCPeerConnection(RTC);
+      pc.ontrack = e => { streams[m.slot] = e.streams[0]; const v = $("cam" + m.slot).querySelector("video"); v.srcObject = e.streams[0]; v.play().catch(() => { }); cams() };
+      pc.onconnectionstatechange = () => { if ((pc.connectionState === "failed" || pc.connectionState === "closed") && pcs[m.id] === pc && streams[m.slot]) { streams[m.slot] = null; cams() } };
+      await pc.setRemoteDescription({ type: "offer", sdp: m.sdp }); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
+      bus.pub("w", { k: "answer", id: m.id, sdp: pc.localDescription.sdp });
+    } catch (e) { }
+  });
+  bus.pub("w", { k: "tvhello" });
+  function cams() { const on = st && st.phase === "pyr" && st.pyr; [0, 1].forEach(i => { const el = $("cam" + i); el.classList.toggle("hide", !(on && streams[i])); if (on) el.querySelector("span").textContent = st.players[st.pyr.pl[i]].name }) }
+  bus.on("say", m => { if (started) speak(m, m.text) });
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
   setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Kódy pro připojení: klikněte nebo stiskněte OK · kód hry " + code + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
   $("conn").textContent = "Kód hry " + code;
@@ -171,7 +203,7 @@ async function runTV(arg) {
   const flakes = () => `<div class="snow">${Array.from({ length: 40 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-duration:${4 + (i % 5)}s;animation-delay:-${i % 7}s;opacity:${.4 + (i % 4) / 6}"></i>`).join("")}</div>`;
   let lastKey = "";
   function draw() {
-    syncTimer(st.timer);
+    syncTimer(st.timer); cams();
     if (st.fxId !== lastFx) { if (lastFx !== -1 && started && SND[st.fx]) SND[st.fx](); lastFx = st.fxId }
     const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link, st.az, st.fast]);
     if (key === lastKey) return; lastKey = key;
@@ -255,6 +287,8 @@ async function runMod(pair, join) {
   const dl = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/plain;charset=utf-8" })); a.download = name; document.body.appendChild(a); a.click(); a.remove() };
   const reset = () => { archive(); const r = (S.rev || 0) + 1; S = fresh(); S.rev = r };
   const pubData = () => { if (bus) bus.pub("md", { cid, data }, true) };
+  let tts = LS.get("rk.tts") || { on: false, where: "tv", key: "", voice: "" };
+  const say = text => { if (!tts.on || !tts.key || !tts.voice) return; if (tts.where === "mod") speak(tts, text); else if (bus) bus.pub("say", { text, key: tts.key, voice: tts.voice }) };
   const save = () => LS.set("rk.mod", { room: M.room, b: M.b, S, hist: hist.slice(-25) });
   save();
   const link = BASE + "#p=" + M.room + "." + M.b, modLink = BASE + "#m=" + M.room + "." + M.b, tvLink = BASE + "#tv=" + M.room + "." + M.b;
@@ -276,7 +310,7 @@ async function runMod(pair, join) {
   const deck = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k]; const q = d[S[u] % d.length]; S[u]++; return q };
   const newPyr = m => { const pl = bracket(S.az, P())[m], rows = m === 2 ? 6 : 5; return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
   const nextMatch = () => { const four = P().length >= 4; if (four && S.az.win[0] == null) return 0; if (four && S.az.win[1] == null) return 1; return S.az.win[2] == null ? 2 : -1 };
-  function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { p.sel = null; const black = p.cells[k] === "x", q = black ? deck("yn", "uy") : deck("pyr", "un"); p.cur = { k, q: q[0], a: q[1], yn: black, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }) }
+  function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { p.sel = null; const black = p.cells[k] === "x", q = black ? deck("yn", "uy") : deck("pyr", "un"); p.cur = { k, q: q[0], a: q[1], yn: black, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }); say(p.cur.q) }
   function pFinish() { const p = S.pyr, c = p.cur; c.stage = "done"; c.showA = true; p.turn = 1 - p.turn; setTimer(0); for (const t of [0, 1]) if (p.win === null && wins(p.cells, t, p.rows)) { p.win = t; P()[p.pl[t]].score += p.m === 2 ? 5 : 3; lg(p.label + ": vyhrává " + pn(t)); fx("win") } }
   const pGood = () => act(() => { const p = S.pyr, c = p.cur; p.cells[c.k] = c.team; c.res = pn(c.team) + " bere pole"; lg(p.label + ", pole " + (c.k + 1) + ": " + pn(c.team) + " správně – " + c.q); fx("ok"); pFinish() });
   const pBad = () => act(() => { const p = S.pyr, c = p.cur; fx("bad"); lg(p.label + ", pole " + (c.k + 1) + ": " + pn(c.team) + " špatně – " + c.q); if (c.yn) { p.cells[c.k] = 1 - c.team; c.res = "Pole získává " + pn(1 - c.team); pFinish() } else if (c.stage === "ask") { c.stage = "steal"; c.team = 1 - c.team; setTimer(10) } else { p.cells[c.k] = "x"; c.res = "Pole zčernalo"; pFinish() } });
@@ -285,7 +319,7 @@ async function runMod(pair, join) {
 
   /* --- kvíz --- */
   const DUR = { abcd: 25, who: 20, num: 40, hilo: 45, order: 75 };
-  function startQ(i) { mOrd = []; act(() => { const q = QL[i]; S.phase = "q"; S.part = q.ri; S.qi = i; S.stage = "ask"; S.ans = {}; S.truth = q.a ?? null; S.gain = null; S.tipper = q.hi % P().length; setTimer(DUR[q.t] || 30); fx("open") }) }
+  function startQ(i) { mOrd = []; act(() => { const q = QL[i]; S.phase = "q"; S.part = q.ri; S.qi = i; S.stage = "ask"; S.ans = {}; S.truth = q.a ?? null; S.gain = null; S.tipper = q.hi % P().length; setTimer(DUR[q.t] || 30); fx("open") }); const q0 = QL[i]; say(q0.q + (q0.t === "abcd" ? " " + q0.o.map((o, j) => ABCD[j] + ": " + o).join(". ") + "." : "")) }
   function score(q) {
     const g = P().map(() => 0), a = S.ans, t = S.truth; if (!q.scored || t == null) return g;
     if (q.t === "abcd" || q.t === "who") P().forEach((_, i) => { if (a[i] === t) g[i] = 2 });
@@ -311,6 +345,7 @@ async function runMod(pair, join) {
       h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto stránku, zvol „Tohle je televize“ a kód z obrazovky naskenuj fotoaparátem tohoto mobilu.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}</div><button data-act="tvlink">Zkopírovat přímý odkaz pro televizi nebo notebook</button></div>
       <div class="qc"><div class="q">2. Hráči</div><p class="note">Kód pro hráče je na televizi. Můžeš ho ukázat i tady.</p><div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${now - (seen[i] || 0) < 13000 ? "připojen" : "čeká"}</b></div>`).join("")}</div><button data-act="qr">Ukázat kód pro hráče</button></div>
       <div class="qc"><div class="q">Když se ovladač ztratí</div><p class="note">Na televizi klikni nebo stiskni OK. Ukáže kódy pro hráče i pro moderátora. Kód „Moderátor“ otevře tenhle ovladač s rozehranou hrou na jakémkoli mobilu.</p><button data-act="mlink">Zkopírovat odkaz moderátora</button></div>
+      <div class="qc"><div class="q">Kamery na soutěžící</div><p class="note">Na televizi klikni nebo stiskni OK a kód „Kamera“ naskenuj mobilem, který bude hráče snímat. Jeden mobil pro hráče vlevo, druhý pro hráče vpravo. Obraz se ukáže u pyramidy.</p><button data-act="clink">Zkopírovat odkaz pro kameru</button></div>
       <button class="prim" data-act="part" data-k="pyr">Začít AZ-kvízem</button>`;
     } else if (S.part === "pyr") {
       const p = S.pyr, f = S.fast, nm = i => i == null ? "?" : esc(P()[i].name);
@@ -394,10 +429,14 @@ async function runMod(pair, join) {
       undo: () => { if (hist.length) { const n = S.n, r = S.rev; S = JSON.parse(hist.pop()); S.n = n; S.rev = r; sel = null; mOrd = []; commit() } },
       qr: () => sheet(`<h3>Kód pro hráče</h3><div class="qr">${qrSvg(link)}</div><button data-act="plink">Zkopírovat odkaz</button><button data-act="x">Zavřít</button>`),
       plink: () => { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => { }); el.textContent = "Zkopírováno" },
+      clink: () => { navigator.clipboard && navigator.clipboard.writeText(BASE + "#c=" + M.room + "." + M.b).catch(() => { }); el.textContent = "Zkopírováno" },
+      tsave: () => { tts = { on: $("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); $("tmsg").textContent = "Uloženo." },
+      ttest: async () => { A.tsave(); const t = "Dobrý večer, vítejte u Klimkovického á zet kvízu."; if (tts.where === "mod") { $("tmsg").textContent = "Zkouším…"; $("tmsg").textContent = (await speak(tts, t)) || "Přehráno." } else { if (bus) bus.pub("say", { text: t, key: tts.key, voice: tts.voice }); $("tmsg").textContent = "Odesláno na televizi. Pokud nic nezazní, přepni přehrávání na ovladač." } },
       mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
       tvlink: () => { navigator.clipboard && navigator.clipboard.writeText(tvLink).catch(() => { }); el.textContent = "Zkopírováno" },
       set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první čtyři hrají AZ-kvíz)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
         <label>Sada otázek: ${esc(data.title || "")} (${(data.pyr || []).length} do pyramidy, ${QL.length} v kolech)<input type="file" id="qf" accept=".json,application/json"></label><button data-act="qdemo">Vrátit ukázkové otázky</button>
+        <h3>Čtení otázek hlasem (ElevenLabs)</h3><label><span><input type="checkbox" id="ton" ${tts.on ? "checked" : ""} style="width:auto"> Číst otázky nahlas</span></label><label>API klíč z ElevenLabs (zůstane jen v tomto zařízení)<input type="password" id="tk" value="${esc(tts.key)}" autocomplete="off"></label><label>ID hlasu (Voice ID)<input id="tv" value="${esc(tts.voice)}" autocomplete="off"></label><label>Přehrávat<select id="twh"><option value="tv" ${tts.where === "tv" ? "selected" : ""}>na televizi</option><option value="mod" ${tts.where === "mod" ? "selected" : ""}>na tomto zařízení</option></select></label><div class="row"><button data-act="tsave">Uložit hlas</button><button data-act="ttest">Vyzkoušet</button></div><p class="note" id="tmsg"></p>
         <button class="bbad" data-act="new">Nová hra (smaže skóre)</button><button data-act="x">Zavřít</button>`),
       psave: () => { const n = P().map((p, i) => ($("pn" + i).value.trim() || p.name)); closeSheet(); act(() => { n.forEach((x, i) => P()[i].name = x) }) },
       padd: () => { act(() => { P().push({ name: "Hráč " + (P().length + 1), score: 0 }) }); A.set() }, pdel: () => { act(() => { P().pop() }); A.set() },
@@ -506,6 +545,39 @@ async function runPlayer(arg) {
   hi();
 }
 
+/* =====================================================================
+   KAMERA
+   ===================================================================== */
+async function runCam(arg) {
+  const [secret, bs] = arg.split("."), b = +bs || 0, id = rnd(5);
+  let slot = null, stream = null, pc = null, bus, face = "user", wl = null;
+  const wrap = h => { app.innerHTML = `<div class="ph pl">${h}</div>` };
+  wrap(`<div class="center"><h1>Připojuji…</h1></div>`);
+  try { bus = await openBus(secret, b) } catch (e) { wrap(`<div class="center"><h1>Nejde se připojit</h1></div>`); return }
+  const pick = () => wrap(`<h1>Kamera pro AZ-kvíz</h1><p class="note">Koho bude tento mobil snímat?</p><div class="ch"><button class="p0" data-ca="0" style="border-color:var(--pc)"><span class="l">1</span><span>Hráč vlevo (oranžový)</span></button><button class="p1" data-ca="1" style="border-color:var(--pc)"><span class="l">2</span><span>Hráč vpravo (modrý)</span></button></div><p class="note">Mobil opřete tak, aby byl hráč v záběru, a nechte stránku otevřenou.</p>`);
+  const view = msg => { wrap(`<div class="me p${slot}"><span class="sp">Kamera: hráč ${slot ? "vpravo" : "vlevo"}</span><button data-ca="chg">Změnit</button></div><video id="pv" autoplay playsinline muted style="width:100%;border-radius:16px;background:#000"></video><p class="note" id="cst">${esc(msg)}</p><button data-ca="flip">Přepnout přední / zadní kameru</button>`); if (stream) $("pv").srcObject = stream };
+  async function cam() {
+    try { if (stream) stream.getTracks().forEach(t => t.stop()); stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: face, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20 } }, audio: false }) }
+    catch (e) { stream = null; view("Kamera není povolená. Povolte ji v prohlížeči a načtěte stránku znovu."); return }
+    try { wl = wl || (navigator.wakeLock && await navigator.wakeLock.request("screen")) } catch (e) { }
+    view("Posílám obraz na televizi…"); connect();
+  }
+  async function connect() {
+    if (!stream || slot === null) return;
+    try {
+      if (pc) pc.close(); const me = pc = new RTCPeerConnection(RTC);
+      stream.getTracks().forEach(t => me.addTrack(t, stream));
+      me.onconnectionstatechange = () => { const el = $("cst"); if (el && pc === me) el.textContent = me.connectionState === "connected" ? "Obraz běží na televizi." : me.connectionState === "failed" ? "Spojení se nepovedlo, zkouším znovu…" : "Posílám obraz na televizi…" };
+      await me.setLocalDescription(await me.createOffer()); await iceDone(me);
+      if (pc === me) bus.pub("w", { k: "offer", id, slot, sdp: me.localDescription.sdp });
+    } catch (e) { }
+  }
+  bus.on("w", m => { if (m.k === "answer" && m.id === id && pc && pc.signalingState === "have-local-offer") pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(() => { }); if (m.k === "tvhello") connect() });
+  setInterval(() => { if (stream && slot !== null && (!pc || !["connected", "connecting"].includes(pc.connectionState) || pc.signalingState === "have-local-offer")) connect() }, 6000);
+  document.addEventListener("click", e => { const el = e.target.closest("[data-ca]"); if (!el) return; const a = el.dataset.ca; if (a === "chg") { slot = null; if (pc) pc.close(); pick() } else if (a === "flip") { face = face === "user" ? "environment" : "user"; cam() } else { slot = +a; cam() } });
+  pick();
+}
+
 /* ---------- směrování ---------- */
 const h = location.hash.slice(1);
 addEventListener("hashchange", () => location.reload());
@@ -516,5 +588,6 @@ else if (h === "m") runMod(null);
 else if (h.startsWith("m=")) runMod(null, h.slice(2));
 else if (h.startsWith("pair=")) runMod(h.slice(5));
 else if (h.startsWith("p=")) runPlayer(h.slice(2));
+else if (h.startsWith("c=")) runCam(h.slice(2));
 else runStart();
 })();
