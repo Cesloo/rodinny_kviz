@@ -136,13 +136,18 @@ async function runTV(arg) {
   }
   const [secret, bs] = arg.split("."), b = +bs || 0;
   let st = null, lastN = -1, sid = null, lastFx = -1, started = false, lastAt = 0;
-  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
+  const pLink = BASE + "#p=" + secret + "." + b, mLink = BASE + "#m=" + secret + "." + b;
+  const codes = big => `<div class="codes${big ? " big" : ""}"><div><div class="qr" data-url="${esc(pLink)}">${qrSvg(pLink)}</div><div class="qcap">Hráči</div></div><div><div class="qr" data-url="${esc(mLink)}">${qrSvg(mLink)}</div><div class="qcap">Moderátor</div></div></div>`;
+  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="over hide" id="cod"><div><h1 style="font-size:4vw">Připojení ke hře</h1>${codes(true)}<p>Zavřete kliknutím nebo tlačítkem OK.</p></div></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
   $("gob").onclick = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume() } catch (e) { } try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => { }) } catch (e) { } started = true; $("go").classList.add("hide") };
   $("gob").focus();
+  const tog = () => { if (started) $("cod").classList.toggle("hide") };
+  document.addEventListener("click", e => { if (!e.target.closest("#gob")) tog() });
+  document.addEventListener("keydown", e => { if (e.key === "Enter" && started && document.activeElement !== $("gob")) tog() });
   let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
   $("got").textContent = "Čekám na moderátora…";
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
-  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Hra " + secret.slice(0, 4).toUpperCase() + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
+  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Kódy pro připojení: klikněte nebo stiskněte OK · hra " + secret.slice(0, 4).toUpperCase() + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
   $("conn").textContent = "Hra " + secret.slice(0, 4).toUpperCase();
   bus.pub("a", { k: "hi", r: "tv" });
 
@@ -157,7 +162,7 @@ async function runTV(arg) {
     const tb = $("tb"), sg = $("stg");
     if (st.phase === "lobby") {
       tb.innerHTML = ""; sg.className = "stage lobby";
-      sg.innerHTML = `<div><h1>${esc(st.title)}</h1><p>Naskenujte kód mobilem a vyberte, za koho hrajete.</p><div class="who">${chips(-1)}</div></div><div><div class="qr" data-url="${esc(st.link)}">${qrSvg(st.link)}</div><div class="qcap">Připojení hráčů</div></div>`;
+      sg.innerHTML = `<div><h1>${esc(st.title)}</h1><p>Naskenujte kód mobilem a vyberte, za koho hrajete.</p><div class="who">${chips(-1)}</div></div>${codes(false)}`;
     } else if (st.phase === "pyr") {
       const p = st.pyr, c = p.cur;
       tb.innerHTML = `${chips(p.turn)}<h2>Pyramida</h2>`; sg.className = "stage";
@@ -208,26 +213,30 @@ async function runTV(arg) {
 /* =====================================================================
    MODERÁTOR
    ===================================================================== */
-async function runMod(pair) {
-  let M = LS.get("rk.mod"), data = LS.get("rk.data") || window.DEMO, bus = null, S, hist = [], QL = [], sel = null, mOrd = [], seen = {}, seenTV = 0, conn = "wait";
+async function runMod(pair, join) {
+  let M = LS.get("rk.mod"), data = LS.get("rk.data") || window.DEMO, bus = null, S, hist = [], QL = [], sel = null, mOrd = [], seen = {}, seenTV = 0, conn = "wait", ready = true;
+  const cid = rnd(4);
   const P = () => S.players;
   function build() { QL = []; let h = 0; (data.rounds || []).forEach((r, ri) => r.items.forEach((it, ii) => QL.push({ ...it, ri, ii, of: r.items.length, part: r.name, scored: r.scored !== false && it.scored !== false && !(it.t === "order" && !it.a && r.scored === false), hi: it.t === "hilo" ? h++ : 0 }))) }
   const fresh = () => ({ sid: rnd(4), n: 0, title: data.title || "Rodinný kvíz", players: (data.teams || ["Tým 1", "Tým 2"]).map(n => ({ name: n, score: 0 })), phase: "lobby", part: "lobby", pyr: { cells: Array(N).fill(null), turn: 0, cur: null, win: null, un: 0, uy: 0 }, qi: -1, stage: "ask", ans: {}, truth: null, gain: null, tipper: 0, timer: { id: 0, sec: 0, end: 0 }, done: {}, fx: null, fxId: 0 });
   app.innerHTML = `<div class="ph"><div class="center"><h1>Připojuji…</h1></div></div>`;
+  if (join) { const [jr, jb] = join.split("."); if (!M || M.room !== jr) { M = { room: jr, b: +jb || 0 }; ready = false } history.replaceState(null, "", location.pathname + location.search + "#m") }
   if (!M || !M.room) { let b; try { b = await anyBroker() } catch (e) { app.innerHTML = `<div class="ph"><div class="center"><h1>Nejde se připojit</h1><p class="note">Zkontroluj internet a načti stránku znovu.</p></div></div>`; return } M = { room: rnd(10), b }; }
-  build(); S = M.S && M.S.players ? M.S : fresh(); hist = M.hist || [];
+  build(); S = M.S && M.S.players ? M.S : fresh(); hist = M.hist || []; S.rev = ready ? S.rev || 0 : -1;
+  const reset = () => { const r = (S.rev || 0) + 1; S = fresh(); S.rev = r };
+  const pubData = () => { if (bus) bus.pub("md", { cid, data }, true) };
   const save = () => LS.set("rk.mod", { room: M.room, b: M.b, S, hist: hist.slice(-25) });
   save();
-  const link = BASE + "#p=" + M.room + "." + M.b, tvLink = BASE + "#tv=" + M.room + "." + M.b;
+  const link = BASE + "#p=" + M.room + "." + M.b, modLink = BASE + "#m=" + M.room + "." + M.b, tvLink = BASE + "#tv=" + M.room + "." + M.b;
 
   function pubState() {
-    if (!bus) return; const now = Date.now(), q = S.phase === "q" ? QL[S.qi] : null, ask = S.stage === "ask";
+    if (!bus || !ready) return; const now = Date.now(), q = S.phase === "q" ? QL[S.qi] : null, ask = S.stage === "ask";
     const pc = S.pyr.cur ? { ...S.pyr.cur } : null; if (pc && !pc.showA) delete pc.a;
     const st = { sid: S.sid, n: ++S.n, title: S.title, link, phase: S.phase, players: P().map((p, i) => ({ name: p.name, score: p.score, on: now - (seen[i] || 0) < 13000 })), pyr: { cells: S.pyr.cells, turn: S.pyr.turn, win: S.pyr.win, cur: pc }, timer: { id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - now) / 1000) }, fx: S.fx, fxId: S.fxId };
     if (q) Object.assign(st, { q: { id: S.qi, t: q.t, q: q.q, o: q.o, items: q.items || data.names, unit: q.unit, part: q.part, ii: q.ii, of: q.of, scored: q.scored, tipper: S.tipper }, stage: S.stage, answered: P().map((_, i) => S.ans[i] != null), ans: ask ? {} : S.ans, tip: q.t === "hilo" ? S.ans[S.tipper] ?? null : null, truth: S.stage === "truth" ? S.truth : null, gain: S.stage === "truth" ? S.gain : null, names: data.names });
     bus.pub("s", st, true);
   }
-  function commit() { save(); render(); pubState() }
+  function commit() { S.rev = (S.rev || 0) + 1; save(); render(); pubState(); if (bus && ready) bus.pub("ms", { cid, rev: S.rev, S }, true) }
   function act(fn) { hist.push(JSON.stringify(S)); if (hist.length > 40) hist.shift(); fn(); commit() }
   const fx = t => { S.fx = t; S.fxId++ };
   const setTimer = sec => { S.timer = { id: S.timer.id + 1, sec, end: sec ? Date.now() + sec * 1000 : 0 } };
@@ -266,6 +275,7 @@ async function runMod(pair) {
     if (S.part === "lobby") {
       h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto stránku, zvol „Tohle je televize“ a kód z obrazovky naskenuj fotoaparátem tohoto mobilu.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}</div><button data-act="tvlink">Zkopírovat přímý odkaz pro televizi nebo notebook</button></div>
       <div class="qc"><div class="q">2. Hráči</div><p class="note">Kód pro hráče je na televizi. Můžeš ho ukázat i tady.</p><div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${now - (seen[i] || 0) < 13000 ? "připojen" : "čeká"}</b></div>`).join("")}</div><button data-act="qr">Ukázat kód pro hráče</button></div>
+      <div class="qc"><div class="q">Když se ovladač ztratí</div><p class="note">Na televizi klikni nebo stiskni OK. Ukáže kódy pro hráče i pro moderátora. Kód „Moderátor“ otevře tenhle ovladač s rozehranou hrou na jakémkoli mobilu.</p><button data-act="mlink">Zkopírovat odkaz moderátora</button></div>
       <button class="prim" data-act="part" data-k="pyr">Začít pyramidou</button>`;
     } else if (S.part === "pyr") {
       const p = S.pyr, c = p.cur, tn = t => esc(P()[t].name);
@@ -319,30 +329,34 @@ async function runMod(pair) {
       showscore: () => act(() => { S.phase = "score" }), end: () => act(() => { S.phase = "end"; fx("win") }),
       adj: () => sheet(`<h3>Upravit body: ${esc(P()[+k].name)}</h3><div class="big2"><button class="bok" data-act="adjP" data-k="${k}">+1</button><button class="bbad" data-act="adjM" data-k="${k}">−1</button></div><button data-act="x">Hotovo</button>`),
       adjP: () => act(() => { P()[+k].score++ }), adjM: () => act(() => { P()[+k].score-- }),
-      undo: () => { if (hist.length) { const n = S.n; S = JSON.parse(hist.pop()); S.n = n; sel = null; mOrd = []; commit() } },
+      undo: () => { if (hist.length) { const n = S.n, r = S.rev; S = JSON.parse(hist.pop()); S.n = n; S.rev = r; sel = null; mOrd = []; commit() } },
       qr: () => sheet(`<h3>Kód pro hráče</h3><div class="qr">${qrSvg(link)}</div><button data-act="plink">Zkopírovat odkaz</button><button data-act="x">Zavřít</button>`),
       plink: () => { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => { }); el.textContent = "Zkopírováno" },
+      mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
       tvlink: () => { navigator.clipboard && navigator.clipboard.writeText(tvLink).catch(() => { }); el.textContent = "Zkopírováno" },
       set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první dva hrají pyramidu)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
         <label>Sada otázek: ${esc(data.title || "")} (${(data.pyr || []).length} do pyramidy, ${QL.length} v kolech)<input type="file" id="qf" accept=".json,application/json"></label><button data-act="qdemo">Vrátit ukázkové otázky</button>
         <button class="bbad" data-act="new">Nová hra (smaže skóre)</button><button data-act="x">Zavřít</button>`),
       psave: () => { const n = P().map((p, i) => ($("pn" + i).value.trim() || p.name)); closeSheet(); act(() => { n.forEach((x, i) => P()[i].name = x) }) },
       padd: () => { act(() => { P().push({ name: "Hráč " + (P().length + 1), score: 0 }) }); A.set() }, pdel: () => { act(() => { P().pop() }); A.set() },
-      qdemo: () => { data = window.DEMO; try { localStorage.removeItem("rk.data") } catch (e) { } build(); hist = []; S = fresh(); closeSheet(); commit() },
+      qdemo: () => { data = window.DEMO; try { localStorage.removeItem("rk.data") } catch (e) { } build(); hist = []; reset(); closeSheet(); commit(); pubData() },
       new: () => sheet(`<h3>Začít novou hru?</h3><p class="note">Smaže skóre, pyramidu i odehrané otázky.</p><div class="big2"><button class="bbad" data-act="newY">Ano</button><button data-act="x">Zrušit</button></div>`),
-      newY: () => { closeSheet(); const names = P().map(p => p.name); hist = []; S = fresh(); S.players = names.map(n => ({ name: n, score: 0 })); commit() },
+      newY: () => { closeSheet(); const names = P().map(p => p.name); hist = []; reset(); S.players = names.map(n => ({ name: n, score: 0 })); commit() },
       x: closeSheet
     };
     if (A[a]) A[a]();
   });
   document.addEventListener("change", e => {
     if (e.target.id !== "qf" || !e.target.files[0]) return;
-    const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); if (!d.rounds && !d.pyr) throw 0; data = d; LS.set("rk.data", d); build(); hist = []; S = fresh(); closeSheet(); commit() } catch (err) { sheet(`<h3>Soubor se nepodařilo načíst</h3><p class="note">Nevypadá jako sada otázek pro tento kvíz.</p><button data-act="x">Zavřít</button>`) } }; fr.readAsText(e.target.files[0]);
+    const fr = new FileReader(); fr.onload = () => { try { const d = JSON.parse(fr.result); if (!d.rounds && !d.pyr) throw 0; data = d; LS.set("rk.data", d); build(); hist = []; reset(); closeSheet(); commit(); pubData() } catch (err) { sheet(`<h3>Soubor se nepodařilo načíst</h3><p class="note">Nevypadá jako sada otázek pro tento kvíz.</p><button data-act="x">Zavřít</button>`) } }; fr.readAsText(e.target.files[0]);
   });
 
   render();
   try { bus = await openBus(M.room, M.b) } catch (e) { conn = "none"; render(); return }
   conn = "ok";
+  bus.on("ms", m => { if (m.cid !== cid && m.S && m.S.players && m.rev > (S.rev ?? -1)) { const n = Math.max(S.n || 0, m.S.n || 0); S = m.S; S.rev = m.rev; S.n = n + 5; hist = []; sel = null; mOrd = []; ready = true; save(); render(); pubState() } });
+  bus.on("md", m => { if (m.cid !== cid && m.data) { data = m.data; LS.set("rk.data", data); build(); render() } });
+  if (!ready) setTimeout(() => { if (!ready) { ready = true; S.rev = 0; commit() } }, 3000); else { bus.pub("ms", { cid, rev: S.rev, S }, true); pubData() }
   bus.on("a", m => {
     if (m.k === "hi") { const was = m.r === "tv" ? Date.now() - seenTV < 13000 : Date.now() - (seen[m.p] || 0) < 13000; if (m.r === "tv") seenTV = Date.now(); else if (m.p >= 0 && m.p < P().length) seen[m.p] = Date.now(); if (!was) { render(); pubState() } return }
     if (m.k === "ans" && S.phase === "q" && S.stage === "ask" && m.qi === S.qi && m.p >= 0 && m.p < P().length) {
@@ -433,6 +447,7 @@ if (!window.crypto || !crypto.subtle) app.innerHTML = `<div class="start"><div c
 else if (h === "tv") runTV(null);
 else if (h.startsWith("tv=")) runTV(h.slice(3));
 else if (h === "m") runMod(null);
+else if (h.startsWith("m=")) runMod(null, h.slice(2));
 else if (h.startsWith("pair=")) runMod(h.slice(5));
 else if (h.startsWith("p=")) runPlayer(h.slice(2));
 else runStart();

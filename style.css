@@ -161,3 +161,9 @@ input{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px sol
 .pool button{flex:1 1 30%;background:var(--card);border:2px solid #3c61b3;font-weight:600}
 .center{text-align:center;display:grid;gap:10px;padding:30px 0}
 .center h1{font-size:30px}
+
+.codes{display:flex;gap:2vw;align-items:flex-end;justify-content:center}
+.codes .qr{width:20vw;max-width:44vh}
+.codes>div:last-child .qr{width:13vw}
+.codes.big .qr,.codes.big>div:last-child .qr{width:24vw;max-width:50vh}
+.codes.big{margin-top:3vh;gap:5vw}
