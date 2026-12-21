@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "12", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "13", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -301,7 +301,8 @@ async function runMod(pair, join) {
 
   /* --- AZ-kvíz: pyramida, pavouk, rychlá minuta --- */
   const pn = t => P()[S.pyr.pl[t]].name;
-  const deck = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k]; const q = d[S[u] % d.length]; S[u]++; return q };
+  const shuffled = n => { const o = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);[o[i], o[j]] = [o[j], o[i]] } return o };
+  const deck = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k]; S.ord = S.ord || {}; let o = S.ord[k]; if (!o || o.length !== d.length || S[u] >= d.length) { o = S.ord[k] = shuffled(d.length); S[u] = 0 } const q = d[o[S[u]]]; S[u]++; return q };
   const newPyr = m => { const pl = bracket(S.az, P())[m], rows = m === 2 ? 6 : 5; return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
   const nextMatch = () => { const four = P().length >= 4; if (four && S.az.win[0] == null) return 0; if (four && S.az.win[1] == null) return 1; return S.az.win[2] == null ? 2 : -1 };
   function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { p.sel = null; const black = p.cells[k] === "x", q = black ? deck("yn", "uy") : deck("pyr", "un"); p.cur = { k, q: q[0], a: q[1], yn: black, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }); say(p.cur.q) }
