@@ -116,7 +116,7 @@ function runStart() {
   const demo = { cells: [0, 1, 0, null, 1, 0, null, 1, null, 0, 1, null, null, null, 0, null, null, null, 1, null, null], cur: null };
   app.innerHTML = `<div class="start"><div class="in"><div class="logo">${pyrSVG(demo, -1, false)}</div><h1>Rodinný kvíz</h1><p>Televize ukazuje hru, moderátor ji řídí z mobilu, hráči odpovídají na svých telefonech.</p>
   <div class="roles"><a class="tv" href="#tv"><b>Tohle je televize</b><span>Ukáže QR kód, kterým ji moderátor připojí ke hře.</span></a>
-  <a class="md" href="#m"><b>Jsem moderátor</b><span>Řídím hru z tohoto zařízení a vidím správné odpovědi.</span></a></div>
+  <a class="md" href="#m"><b>Jsem moderátor</b><span>Jen pokud televizi nejde připojit kódem. Jinak naskenuj QR kód z televize.</span></a></div>
   <p>Hráči se připojují QR kódem z televize.</p></div></div>`;
 }
 
@@ -142,7 +142,8 @@ async function runTV(arg) {
   let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
   $("got").textContent = "Čekám na moderátora…";
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
-  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = !bus.ok ? "Bez spojení…" : Date.now() - lastAt > 12000 ? "Čekám na moderátora" : "" }, 4000);
+  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Hra " + secret.slice(0, 4).toUpperCase() + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
+  $("conn").textContent = "Hra " + secret.slice(0, 4).toUpperCase();
   bus.pub("a", { k: "hi", r: "tv" });
 
   const chips = on => st.players.map((p, i) => `<div class="chip p${i}${on === i ? " on" : ""}${p.on ? "" : " off"}"><span class="sc">${p.score}</span>${esc(p.name)}</div>`).join("");
@@ -260,7 +261,7 @@ async function runMod(pair) {
     const ae = document.activeElement; if (ae && ae.tagName === "INPUT" && app.contains(ae) && ae.dataset.keep) return;
     const now = Date.now(), tvOn = now - seenTV < 13000, pOn = P().filter((_, i) => now - (seen[i] || 0) < 13000).length;
     const rounds = data.rounds || [];
-    let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length}</span></div>
+    let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length} · hra ${M.room.slice(0, 4).toUpperCase()}</span></div>
     <div class="scroll"><button data-act="part" data-k="lobby" class="${S.part === "lobby" ? "on" : ""}">Připojení</button><button data-act="part" data-k="pyr" class="${S.part === "pyr" ? "on" : ""}">Pyramida</button>${rounds.map((r, i) => `<button data-act="part" data-k="${i}" class="${S.part === i ? "on" : ""}">${esc(r.name)}</button>`).join("")}<button data-act="part" data-k="score" class="${S.part === "score" ? "on" : ""}">Skóre</button></div>`;
     if (S.part === "lobby") {
       h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto stránku, zvol „Tohle je televize“ a kód z obrazovky naskenuj fotoaparátem tohoto mobilu.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}</div><button data-act="tvlink">Zkopírovat přímý odkaz pro televizi nebo notebook</button></div>
@@ -385,7 +386,7 @@ async function runPlayer(arg) {
     const key = JSON.stringify([me, st.phase, st.q && st.q.id, st.stage, st.players.map(p => [p.name, p.score]), st.tip, st.pyr.turn, st.truth, me !== null && st.answered && st.answered[me]]);
     if (!force && key === lastKey) return; lastKey = key;
     if (me === null) { wrap(`<h1>${esc(st.title)}</h1><p class="note">Za koho hrajete?</p><div class="ch">${st.players.map((p, i) => `<button class="p${i}" data-pa="me" data-k="${i}" style="border-color:var(--pc)"><span class="l">${i + 1}</span><span>${esc(p.name)}</span></button>`).join("")}</div>`); return }
-    const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div>`;
+    const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div><p class="note">Hra ${secret.slice(0, 4).toUpperCase()}</p>`;
     let h = head;
     if (st.phase === "lobby") h += `<div class="center"><h1>Jste ve hře</h1><p class="note">Sledujte televizi, za chvíli začínáme.</p></div>`;
     else if (st.phase === "pyr") h += `<div class="center"><h1>Pyramida</h1><p class="note">Odpovídáte nahlas. Na tahu: <b>${esc(P[st.pyr.turn].name)}</b></p></div>`;

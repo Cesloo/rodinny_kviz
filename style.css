@@ -98,7 +98,7 @@ input{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px sol
 .board .row{display:grid;grid-template-columns:22vw 1fr;gap:2vw;align-items:center;font-size:2.8vw;font-weight:800}
 .board .bar{background:#ffffff14;border-radius:999px;height:6vh;overflow:hidden}
 .board .bar i{display:block;height:100%;background:var(--pc);border-radius:999px;min-width:6vh;text-align:right;padding-right:1.2vw;color:#08132e;font-style:normal;line-height:6vh;transition:width .8s}
-#conn{position:absolute;right:1vw;bottom:.4vh;font-size:12px;color:#ffffff55;z-index:9}
+#conn{position:absolute;right:1vw;bottom:.4vh;font-size:max(13px,1.1vw);font-weight:600;color:#ffffff99;z-index:9}
 .snow i{position:absolute;top:-5vh;width:10px;height:10px;border-radius:50%;background:#fff;opacity:.8;animation:fall linear infinite}
 @keyframes fall{to{transform:translateY(115vh)}}
 
