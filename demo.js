@@ -1,7 +1,7 @@
 /* Ukázková (veřejná) sada otázek. Rodinnou sadu si moderátor nahraje ze souboru v Nastavení. */
 window.DEMO={
 title:"Rodinný kvíz",
-teams:["Oranžoví","Modří"],
+teams:["Hráč 1","Hráč 2","Hráč 3","Hráč 4"],
 names:["Mamka","Taťka","Syn","Dcera","Zeť"],
 pyr:[
 ["Které město je sídlem Moravskoslezského kraje?","Ostrava"],
@@ -38,6 +38,13 @@ yn:[
 ["Mikuláš má svátek na Štědrý den.","NE – 6. prosince"],
 ["Česko má včetně Prahy 14 krajů.","ANO"],
 ["Polanka byla samostatnou obcí až do roku 1990.","NE – do roku 1976"]
+],
+fast:[
+["Hlavní město Itálie?","Řím"],["Kolik je 7 × 8?","56"],["Kdo napsal Babičku?","Božena Němcová"],["Nejvyšší hora Česka?","Sněžka"],["Kolik nohou má pavouk?","Osm"],
+["Hlavní město Rakouska?","Vídeň"],["Kolik je 12 × 12?","144"],["Ve kterém městě je Karlův most?","V Praze"],["Kdo složil operu Rusalka?","Antonín Dvořák"],["Kolik hráčů má fotbalový tým na hřišti?","Jedenáct"],
+["Kolik stran má šestiúhelník?","Šest"],["Hlavní město Německa?","Berlín"],["Kolik je 100 děleno 4?","25"],["Která planeta je nejblíž Slunci?","Merkur"],["Kolik kruhů má olympijská vlajka?","Pět"],
+["Jakou barvu má smaragd?","Zelenou"],["Kolik krajů má Česko?","Čtrnáct"],["Kdo byl první československý prezident?","T. G. Masaryk"],["Nejdelší česká řeka?","Vltava"],["Hlavní město Maďarska?","Budapešť"],
+["Kolik sekund má minuta?","Šedesát"],["Hlavní město Polska?","Varšava"],["Chemická značka zlata?","Au"],["Kolik strun mají housle?","Čtyři"],["Která ryba patří na štědrovečerní stůl?","Kapr"]
 ],
 rounds:[
 {name:"Víc, nebo míň?",items:[

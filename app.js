@@ -59,16 +59,16 @@ async function openBus(secret, b) {
 function qrSvg(url) { const q = qrcode(0, "M"); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }) }
 
 /* ---------- pyramida ---------- */
-const ROWS = 6, N = 21, R = 50, W = Math.sqrt(3) * R, RC = [];
-for (let r = 0; r < ROWS; r++) for (let i = 0; i <= r; i++) RC.push([r, i]);
+const R = 50, W = Math.sqrt(3) * R, GEO = {};
+function geo(rows) { if (!GEO[rows]) { const RC = []; for (let r = 0; r < rows; r++) for (let i = 0; i <= r; i++) RC.push([r, i]); GEO[rows] = { rows, RC, N: RC.length } } return GEO[rows] }
 const idx = (r, i) => r * (r + 1) / 2 + i;
-const nb = k => { const [r, i] = RC[k]; return [[r, i - 1], [r, i + 1], [r - 1, i - 1], [r - 1, i], [r + 1, i], [r + 1, i + 1]].filter(([a, b]) => a >= 0 && a < ROWS && b >= 0 && b <= a).map(([a, b]) => idx(a, b)) };
-function wins(cells, t) {
-  const seen = new Set();
+function wins(cells, t, rows) {
+  const { RC, N } = geo(rows), seen = new Set();
+  const nb = k => { const [r, i] = RC[k]; return [[r, i - 1], [r, i + 1], [r - 1, i - 1], [r - 1, i], [r + 1, i], [r + 1, i + 1]].filter(([a, b]) => a >= 0 && a < rows && b >= 0 && b <= a).map(([a, b]) => idx(a, b)) };
   for (let k = 0; k < N; k++) {
     if (cells[k] !== t || seen.has(k)) continue;
     let L = 0, Rr = 0, B = 0; const st = [k]; seen.add(k);
-    while (st.length) { const c = st.pop(), [r, i] = RC[c]; if (i === 0) L = 1; if (i === r) Rr = 1; if (r === ROWS - 1) B = 1; for (const n of nb(c)) if (cells[n] === t && !seen.has(n)) { seen.add(n); st.push(n) } }
+    while (st.length) { const c = st.pop(), [r, i] = RC[c]; if (i === 0) L = 1; if (i === r) Rr = 1; if (r === rows - 1) B = 1; for (const n of nb(c)) if (cells[n] === t && !seen.has(n)) { seen.add(n); st.push(n) } }
     if (L && Rr && B) return true;
   }
   return false;
@@ -76,13 +76,16 @@ function wins(cells, t) {
 const hexPts = (x, y, r) => [0, 1, 2, 3, 4, 5].map(j => { const a = Math.PI / 180 * (60 * j - 90); return (x + r * Math.cos(a)).toFixed(1) + "," + (y + r * Math.sin(a)).toFixed(1) }).join(" ");
 const cls = v => v === 0 ? "a" : v === 1 ? "b" : v === "x" ? "x" : "0";
 function pyrSVG(p, sel, act) {
-  let g = "";
-  RC.forEach(([r, i], k) => {
+  const rows = p.rows || 6, hw = rows * W / 2 + 10; let g = "";
+  geo(rows).RC.forEach(([r, i], k) => {
     const x = (i - r / 2) * W, y = r * 75, cur = p.cur && p.cur.k === k && p.cur.stage !== "done";
     g += `<g class="cell c${cls(p.cells[k])}${k === sel || cur ? " on" : ""}"${act ? ` data-act="sel" data-k="${k}"` : ""}><polygon points="${hexPts(x, y, R - 2)}"/><text x="${x.toFixed(1)}" y="${y + 13}">${k + 1}</text></g>`;
   });
-  return `<svg viewBox="-270 -58 540 491" role="img" aria-label="Herní pyramida">${g}</svg>`;
+  return `<svg viewBox="${-hw} -58 ${2 * hw} ${(rows - 1) * 75 + 116}" role="img" aria-label="Herní pyramida">${g}</svg>`;
 }
+const joinCode = (room, b) => b + room.slice(0, 5).toUpperCase();
+const MATCH = ["1. semifinále", "2. semifinále", "Finále"];
+function bracket(az, P) { const o = az.order || P.map((_, i) => i), four = P.length >= 4; return four ? [[o[0], o[1]], [o[2], o[3]], [az.win[0], az.win[1]]] : [null, null, [o[0], o[1]]] }
 
 /* ---------- zvuk a časomíra ---------- */
 let AC = null;
@@ -117,7 +120,14 @@ function runStart() {
   app.innerHTML = `<div class="start"><div class="in"><div class="logo">${pyrSVG(demo, -1, false)}</div><h1>Rodinný kvíz</h1><p>Televize ukazuje hru, moderátor ji řídí z mobilu, hráči odpovídají na svých telefonech.</p>
   <div class="roles"><a class="tv" href="#tv"><b>Tohle je televize</b><span>Ukáže QR kód, kterým ji moderátor připojí ke hře.</span></a>
   <a class="md" href="#m"><b>Jsem moderátor</b><span>Jen pokud televizi nejde připojit kódem. Jinak naskenuj QR kód z televize.</span></a></div>
-  <p>Hráči se připojují QR kódem z televize.</p></div></div>`;
+  <div class="roles"><div class="join"><b>Mám kód hry</b><input id="jc" maxlength="6" placeholder="např. 0A1B2C" autocapitalize="characters" autocomplete="off"><div class="row"><button data-j="p">Jsem hráč</button><button data-j="tv">Televize</button><button data-j="m">Moderátor</button></div><span id="jm"></span></div></div>
+  <p>Kód hry je na televizi vpravo dole. Hráči se můžou připojit i QR kódem.</p></div></div>`;
+  document.addEventListener("click", async e => {
+    const el = e.target.closest("[data-j]"); if (!el) return; const code = $("jc").value.trim().toUpperCase(), msg = $("jm");
+    if (!/^[0-9][0-9A-F]{5}$/.test(code)) { msg.textContent = "Kód má šest znaků, třeba 0A1B2C."; return }
+    msg.textContent = "Hledám hru…";
+    try { const jb = await openBus("join|" + code, +code[0]); let ok = false; jb.on("j", m => { if (m && m.room) { ok = true; location.hash = el.dataset.j + "=" + m.room + "." + m.b } }); setTimeout(() => { if (!ok) { msg.textContent = "Hra s tímto kódem neběží. Zkontrolujte kód na televizi."; jb.end() } }, 7000) } catch (err) { msg.textContent = "Nejde se připojit k internetu." }
+  });
 }
 
 /* =====================================================================
@@ -136,9 +146,9 @@ async function runTV(arg) {
   }
   const [secret, bs] = arg.split("."), b = +bs || 0;
   let st = null, lastN = -1, sid = null, lastFx = -1, started = false, lastAt = 0;
-  const pLink = BASE + "#p=" + secret + "." + b, mLink = BASE + "#m=" + secret + "." + b;
+  const code = joinCode(secret, b), pLink = BASE + "#p=" + secret + "." + b, mLink = BASE + "#m=" + secret + "." + b;
   const codes = big => `<div class="codes${big ? " big" : ""}"><div><div class="qr" data-url="${esc(pLink)}">${qrSvg(pLink)}</div><div class="qcap">Hráči</div></div><div><div class="qr" data-url="${esc(mLink)}">${qrSvg(mLink)}</div><div class="qcap">Moderátor</div></div></div>`;
-  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="over hide" id="cod"><div><h1 style="font-size:4vw">Připojení ke hře</h1>${codes(true)}<p>Zavřete kliknutím nebo tlačítkem OK.</p></div></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
+  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="over hide" id="cod"><div><h1 style="font-size:4vw">Připojení ke hře</h1>${codes(true)}<p>Notebook: ${esc(location.host + location.pathname)} · kód hry <b>${code}</b></p><p>Zavřete kliknutím nebo tlačítkem OK.</p></div></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
   $("gob").onclick = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume() } catch (e) { } try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => { }) } catch (e) { } started = true; $("go").classList.add("hide") };
   $("gob").focus();
   const tog = () => { if (started) $("cod").classList.toggle("hide") };
@@ -147,8 +157,8 @@ async function runTV(arg) {
   let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
   $("got").textContent = "Čekám na moderátora…";
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
-  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Kódy pro připojení: klikněte nebo stiskněte OK · hra " + secret.slice(0, 4).toUpperCase() + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
-  $("conn").textContent = "Hra " + secret.slice(0, 4).toUpperCase();
+  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Kódy pro připojení: klikněte nebo stiskněte OK · kód hry " + code + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
+  $("conn").textContent = "Kód hry " + code;
   bus.pub("a", { k: "hi", r: "tv" });
 
   const chips = on => st.players.map((p, i) => `<div class="chip p${i}${on === i ? " on" : ""}${p.on ? "" : " off"}"><span class="sc">${p.score}</span>${esc(p.name)}</div>`).join("");
@@ -157,21 +167,29 @@ async function runTV(arg) {
   function draw() {
     syncTimer(st.timer);
     if (st.fxId !== lastFx) { if (lastFx !== -1 && started && SND[st.fx]) SND[st.fx](); lastFx = st.fxId }
-    const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link]);
+    const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link, st.az, st.fast]);
     if (key === lastKey) return; lastKey = key;
     const tb = $("tb"), sg = $("stg");
     if (st.phase === "lobby") {
       tb.innerHTML = ""; sg.className = "stage lobby";
-      sg.innerHTML = `<div><h1>${esc(st.title)}</h1><p>Naskenujte kód mobilem a vyberte, za koho hrajete.</p><div class="who">${chips(-1)}</div></div>${codes(false)}`;
-    } else if (st.phase === "pyr") {
-      const p = st.pyr, c = p.cur;
-      tb.innerHTML = `${chips(p.turn)}<h2>Pyramida</h2>`; sg.className = "stage";
+      sg.innerHTML = `<div><h1>${esc(st.title)}</h1><p>Naskenujte kód mobilem a vyberte, za koho hrajete.</p><p>Na notebooku otevřete <b>${esc(location.host + location.pathname)}</b> a zadejte kód <b>${code}</b>.</p><div class="who">${chips(-1)}</div></div>${codes(false)}`;
+    } else if (st.phase === "az") {
+      const P = st.players, br = bracket(st.az, P), nm = i => i == null ? "?" : esc(P[i].name);
+      tb.innerHTML = `<h2>${esc(st.azName || "AZ-kvíz")}</h2>`; sg.className = "stage brk";
+      sg.innerHTML = br.map((m, j) => m ? `<div class="mt${j === 2 ? " fin" : ""}${st.az.win[j] != null ? " dn" : ""}"><small>${MATCH[j]}</small><div><span class="${st.az.win[j] != null && st.az.win[j] === m[0] ? "w" : ""}">${nm(m[0])}</span><i>×</i><span class="${st.az.win[j] != null && st.az.win[j] === m[1] ? "w" : ""}">${nm(m[1])}</span></div></div>` : "").join("") + (st.az.win[2] != null ? `<div class="mt fin dn"><small>Vítěz AZ-kvízu</small><div><span class="w">${nm(st.az.win[2])}</span></div></div>` : "");
+    } else if (st.phase === "fast" && st.fast) {
+      const f = st.fast, P = st.players;
+      tb.innerHTML = `<h2>Rychlá minuta · ${esc(P[f.pl].name)}</h2>`; sg.className = "stage quiz";
+      sg.innerHTML = f.on ? `<div><div class="meta"><span>Otázka ${f.n + 1}</span><span class="tnum"></span></div><div class="qt">${esc(f.q)}</div></div><div class="cols"><div class="col truth"><h3>Správně</h3><div class="big">${f.ok}</div><div class="pts"></div></div></div><div class="tbarw"><i></i></div>` : `<div></div><div class="cols"><div class="col truth win"><h3>${esc(P[f.pl].name)}</h3><div class="big">${f.ok}<small>správných odpovědí z ${f.n}</small></div><div class="pts">+${f.ok} b</div></div></div><div></div>`;
+    } else if (st.phase === "pyr" && st.pyr) {
+      const p = st.pyr, c = p.cur, P = st.players, pn = t => esc(P[p.pl[t]].name);
+      tb.innerHTML = [0, 1].map(t => `<div class="chip p${t}${p.turn === t ? " on" : ""}"><span class="sc">${p.cells.filter(v => v === t).length}</span>${pn(t)}</div>`).join("") + `<h2>${esc(st.azName || "AZ-kvíz")} · ${esc(p.label || "")}</h2>`; sg.className = "stage";
       let h = pyrSVG(p, -1, false);
       if (c) {
         const who = c.stage === "steal" ? "Šance pro soupeře: " : c.stage === "done" ? "" : "Odpovídá: ";
-        h += `<div id="qbox" class="${c.stage === "done" ? "" : c.team ? "pb" : "pa"}"><div class="meta"><span>Pole ${c.k + 1}${c.yn ? " · ano, nebo ne?" : ""}</span><span>${c.stage === "done" ? esc(c.res || "") : who + "<b>" + esc(st.players[c.team].name) + "</b>"} <span class="tnum"></span></span></div><div class="qt">${esc(c.q)}</div>${c.a ? `<div class="ansl">${esc(c.a)}</div>` : ""}${c.stage !== "done" ? '<div class="tbarw"><i></i></div>' : ""}</div>`;
+        h += `<div id="qbox" class="${c.stage === "done" ? "" : c.team ? "pb" : "pa"}"><div class="meta"><span>Pole ${c.k + 1}${c.yn ? " · ano, nebo ne?" : ""}</span><span>${c.stage === "done" ? esc(c.res || "") : who + "<b>" + pn(c.team) + "</b>"} <span class="tnum"></span></span></div><div class="qt">${esc(c.q)}</div>${c.a ? `<div class="ansl">${esc(c.a)}</div>` : ""}${c.stage !== "done" ? '<div class="tbarw"><i></i></div>' : ""}</div>`;
       }
-      if (p.win !== null && (!c || c.stage === "done")) h += `<div class="over">${flakes()}<div><h1>${esc(st.players[p.win].name)} vítězí!</h1><p>Spojili všechny tři strany pyramidy.</p></div></div>`;
+      if (p.win !== null && (!c || c.stage === "done")) h += `<div class="over">${flakes()}<div><h1>${pn(p.win)} vítězí!</h1><p>${esc(p.label || "")}</p></div></div>`;
       sg.innerHTML = h;
     } else if (st.phase === "q") {
       const q = st.q, P = st.players, ask = st.stage === "ask", tr = st.stage === "truth";
@@ -218,11 +236,11 @@ async function runMod(pair, join) {
   const cid = rnd(4);
   const P = () => S.players;
   function build() { QL = []; let h = 0; (data.rounds || []).forEach((r, ri) => r.items.forEach((it, ii) => QL.push({ ...it, ri, ii, of: r.items.length, part: r.name, scored: r.scored !== false && it.scored !== false && !(it.t === "order" && !it.a && r.scored === false), hi: it.t === "hilo" ? h++ : 0 }))) }
-  const fresh = () => ({ sid: rnd(4), n: 0, title: data.title || "Rodinný kvíz", players: (data.teams || ["Tým 1", "Tým 2"]).map(n => ({ name: n, score: 0 })), phase: "lobby", part: "lobby", pyr: { cells: Array(N).fill(null), turn: 0, cur: null, win: null, un: 0, uy: 0 }, qi: -1, stage: "ask", ans: {}, truth: null, gain: null, tipper: 0, timer: { id: 0, sec: 0, end: 0 }, done: {}, fx: null, fxId: 0 });
+  const fresh = () => ({ sid: rnd(4), n: 0, title: data.title || "Rodinný kvíz", players: (data.teams || ["Tým 1", "Tým 2"]).map(n => ({ name: n, score: 0 })), phase: "lobby", part: "lobby", pyr: null, az: { order: null, win: [null, null, null], fastDone: false }, fast: null, un: 0, uy: 0, uf: 0, qi: -1, stage: "ask", ans: {}, truth: null, gain: null, tipper: 0, timer: { id: 0, sec: 0, end: 0 }, done: {}, fx: null, fxId: 0 });
   app.innerHTML = `<div class="ph"><div class="center"><h1>Připojuji…</h1></div></div>`;
   if (join) { const [jr, jb] = join.split("."); if (!M || M.room !== jr) { M = { room: jr, b: +jb || 0 }; ready = false } history.replaceState(null, "", location.pathname + location.search + "#m") }
   if (!M || !M.room) { let b; try { b = await anyBroker() } catch (e) { app.innerHTML = `<div class="ph"><div class="center"><h1>Nejde se připojit</h1><p class="note">Zkontroluj internet a načti stránku znovu.</p></div></div>`; return } M = { room: rnd(10), b }; }
-  build(); S = M.S && M.S.players ? M.S : fresh(); hist = M.hist || []; S.rev = ready ? S.rev || 0 : -1;
+  build(); S = M.S && M.S.players && M.S.az ? M.S : fresh(); hist = M.hist || []; S.rev = ready ? S.rev || 0 : -1;
   const reset = () => { const r = (S.rev || 0) + 1; S = fresh(); S.rev = r };
   const pubData = () => { if (bus) bus.pub("md", { cid, data }, true) };
   const save = () => LS.set("rk.mod", { room: M.room, b: M.b, S, hist: hist.slice(-25) });
@@ -231,8 +249,8 @@ async function runMod(pair, join) {
 
   function pubState() {
     if (!bus || !ready) return; const now = Date.now(), q = S.phase === "q" ? QL[S.qi] : null, ask = S.stage === "ask";
-    const pc = S.pyr.cur ? { ...S.pyr.cur } : null; if (pc && !pc.showA) delete pc.a;
-    const st = { sid: S.sid, n: ++S.n, title: S.title, link, phase: S.phase, players: P().map((p, i) => ({ name: p.name, score: p.score, on: now - (seen[i] || 0) < 13000 })), pyr: { cells: S.pyr.cells, turn: S.pyr.turn, win: S.pyr.win, cur: pc }, timer: { id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - now) / 1000) }, fx: S.fx, fxId: S.fxId };
+    const pc = S.pyr && S.pyr.cur ? { ...S.pyr.cur } : null; if (pc && !pc.showA) delete pc.a;
+    const st = { sid: S.sid, n: ++S.n, title: S.title, azName: data.azName || "AZ-kvíz", link, phase: S.phase, players: P().map((p, i) => ({ name: p.name, score: p.score, on: now - (seen[i] || 0) < 13000 })), pyr: S.pyr ? { cells: S.pyr.cells, turn: S.pyr.turn, win: S.pyr.win, cur: pc, pl: S.pyr.pl, rows: S.pyr.rows, label: S.pyr.label } : null, az: S.az, fast: S.fast ? { pl: S.fast.pl, n: S.fast.n, ok: S.fast.ok, on: S.fast.on, q: S.fast.cur[0] } : null, timer: { id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - now) / 1000) }, fx: S.fx, fxId: S.fxId };
     if (q) Object.assign(st, { q: { id: S.qi, t: q.t, q: q.q, o: q.o, items: q.items || data.names, unit: q.unit, part: q.part, ii: q.ii, of: q.of, scored: q.scored, tipper: S.tipper }, stage: S.stage, answered: P().map((_, i) => S.ans[i] != null), ans: ask ? {} : S.ans, tip: q.t === "hilo" ? S.ans[S.tipper] ?? null : null, truth: S.stage === "truth" ? S.truth : null, gain: S.stage === "truth" ? S.gain : null, names: data.names });
     bus.pub("s", st, true);
   }
@@ -241,12 +259,17 @@ async function runMod(pair, join) {
   const fx = t => { S.fx = t; S.fxId++ };
   const setTimer = sec => { S.timer = { id: S.timer.id + 1, sec, end: sec ? Date.now() + sec * 1000 : 0 } };
 
-  /* --- pyramida --- */
-  const deck = (k, u) => { const d = data[k] || []; if (!d.length) return ["(Chybí otázky)", ""]; const q = d[S.pyr[u] % d.length]; S.pyr[u]++; return q };
+  /* --- AZ-kvíz: pyramida, pavouk, rychlá minuta --- */
+  const pn = t => P()[S.pyr.pl[t]].name;
+  const deck = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k]; const q = d[S[u] % d.length]; S[u]++; return q };
+  const newPyr = m => { const pl = bracket(S.az, P())[m], rows = m === 2 ? 6 : 5; return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
+  const nextMatch = () => { const four = P().length >= 4; if (four && S.az.win[0] == null) return 0; if (four && S.az.win[1] == null) return 1; return S.az.win[2] == null ? 2 : -1 };
   function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { const black = p.cells[k] === "x", q = black ? deck("yn", "uy") : deck("pyr", "un"); p.cur = { k, q: q[0], a: q[1], yn: black, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }) }
-  function pFinish() { const p = S.pyr, c = p.cur; c.stage = "done"; c.showA = true; p.turn = 1 - p.turn; setTimer(0); for (const t of [0, 1]) if (p.win === null && wins(p.cells, t)) { p.win = t; P()[t].score += 5; fx("win") } }
-  const pGood = () => act(() => { const p = S.pyr, c = p.cur; p.cells[c.k] = c.team; c.res = P()[c.team].name + " berou pole"; fx("ok"); pFinish() });
-  const pBad = () => act(() => { const p = S.pyr, c = p.cur; fx("bad"); if (c.yn) { p.cells[c.k] = 1 - c.team; c.res = "Pole získávají " + P()[1 - c.team].name; pFinish() } else if (c.stage === "ask") { c.stage = "steal"; c.team = 1 - c.team; setTimer(10) } else { p.cells[c.k] = "x"; c.res = "Pole zčernalo"; pFinish() } });
+  function pFinish() { const p = S.pyr, c = p.cur; c.stage = "done"; c.showA = true; p.turn = 1 - p.turn; setTimer(0); for (const t of [0, 1]) if (p.win === null && wins(p.cells, t, p.rows)) { p.win = t; P()[p.pl[t]].score += p.m === 2 ? 5 : 3; fx("win") } }
+  const pGood = () => act(() => { const p = S.pyr, c = p.cur; p.cells[c.k] = c.team; c.res = pn(c.team) + " bere pole"; fx("ok"); pFinish() });
+  const pBad = () => act(() => { const p = S.pyr, c = p.cur; fx("bad"); if (c.yn) { p.cells[c.k] = 1 - c.team; c.res = "Pole získává " + pn(1 - c.team); pFinish() } else if (c.stage === "ask") { c.stage = "steal"; c.team = 1 - c.team; setTimer(10) } else { p.cells[c.k] = "x"; c.res = "Pole zčernalo"; pFinish() } });
+  const fNext = ok => { const f = S.fast; if (!f || !f.on) return; act(() => { f.n++; if (ok) f.ok++; f.cur = deck("fast", "uf"); fx(ok ? "ok" : "bad") }) };
+  setInterval(() => { const f = S.fast; if (ready && f && f.on && Date.now() >= S.timer.end) act(() => { f.on = false; P()[f.pl].score += f.ok; S.az.fastDone = true; setTimer(0); fx("win") }) }, 250);
 
   /* --- kvíz --- */
   const DUR = { abcd: 25, who: 20, num: 40, hilo: 45, order: 75 };
@@ -270,20 +293,37 @@ async function runMod(pair, join) {
     const ae = document.activeElement; if (ae && ae.tagName === "INPUT" && app.contains(ae) && ae.dataset.keep) return;
     const now = Date.now(), tvOn = now - seenTV < 13000, pOn = P().filter((_, i) => now - (seen[i] || 0) < 13000).length;
     const rounds = data.rounds || [];
-    let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length} · hra ${M.room.slice(0, 4).toUpperCase()}</span></div>
-    <div class="scroll"><button data-act="part" data-k="lobby" class="${S.part === "lobby" ? "on" : ""}">Připojení</button><button data-act="part" data-k="pyr" class="${S.part === "pyr" ? "on" : ""}">Pyramida</button>${rounds.map((r, i) => `<button data-act="part" data-k="${i}" class="${S.part === i ? "on" : ""}">${esc(r.name)}</button>`).join("")}<button data-act="part" data-k="score" class="${S.part === "score" ? "on" : ""}">Skóre</button></div>`;
+    let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length} · kód ${joinCode(M.room, M.b)}</span></div>
+    <p class="note">Části hry (přepneš kdykoli):</p><div class="nav"><button data-act="part" data-k="lobby" class="${S.part === "lobby" ? "on" : ""}">Připojení</button><button data-act="part" data-k="pyr" class="${S.part === "pyr" ? "on" : ""}">${esc(data.azName || "AZ-kvíz")}</button>${rounds.map((r, i) => `<button data-act="part" data-k="${i}" class="${S.part === i ? "on" : ""}">${esc(r.name)}</button>`).join("")}<button data-act="part" data-k="score" class="${S.part === "score" ? "on" : ""}">Skóre</button></div>`;
     if (S.part === "lobby") {
       h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto stránku, zvol „Tohle je televize“ a kód z obrazovky naskenuj fotoaparátem tohoto mobilu.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}</div><button data-act="tvlink">Zkopírovat přímý odkaz pro televizi nebo notebook</button></div>
       <div class="qc"><div class="q">2. Hráči</div><p class="note">Kód pro hráče je na televizi. Můžeš ho ukázat i tady.</p><div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${now - (seen[i] || 0) < 13000 ? "připojen" : "čeká"}</b></div>`).join("")}</div><button data-act="qr">Ukázat kód pro hráče</button></div>
       <div class="qc"><div class="q">Když se ovladač ztratí</div><p class="note">Na televizi klikni nebo stiskni OK. Ukáže kódy pro hráče i pro moderátora. Kód „Moderátor“ otevře tenhle ovladač s rozehranou hrou na jakémkoli mobilu.</p><button data-act="mlink">Zkopírovat odkaz moderátora</button></div>
-      <button class="prim" data-act="part" data-k="pyr">Začít pyramidou</button>`;
+      <button class="prim" data-act="part" data-k="pyr">Začít AZ-kvízem</button>`;
     } else if (S.part === "pyr") {
-      const p = S.pyr, c = p.cur, tn = t => esc(P()[t].name);
-      if (p.win !== null) h += `<div class="winm">Pyramidu vyhrávají ${tn(p.win)} (+5 bodů)</div>`;
-      h += `<div class="turn p${p.turn}"><span class="sp">Na tahu: ${tn(p.turn)}</span><button data-act="pturn">Přepnout</button></div>`;
-      if (c && c.stage !== "done") h += `<div class="qc" style="border-color:var(--${c.team ? "b" : "a"})"><div class="st"><span>Pole ${c.k + 1}${c.yn ? " · ano/ne" : ""} · ${c.stage === "steal" ? "šance pro soupeře: " : "odpovídá: "}${tn(c.team)}</span><span class="tnum"></span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Správná odpověď</small>${esc(c.a)}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="pok">Správně</button><button class="bbad" data-act="pbad">Špatně</button></div><div class="row"><button data-act="pshow">${c.showA ? "Skrýt odpověď na TV" : "Ukázat odpověď na TV"}</button><button data-act="ptimer">Znovu spustit čas</button></div><p class="note">${c.yn ? "Špatná odpověď na ano/ne dá pole soupeři." : c.stage === "ask" ? "Po „Špatně“ dostane šanci soupeř." : "Po „Špatně“ pole zčerná."}</p></div>`;
-      else if (c) h += `<div class="qc"><div class="st"><span>${esc(c.res || "")}</span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Odpověď</small>${esc(c.a)}</div><button class="prim" data-act="pclose">Další tah – ${tn(p.turn)}</button></div>`;
-      else h += `<div class="bd">${pyrSVG(p, sel, true)}</div>${sel !== null && p.cells[sel] === "x" ? '<p class="note">Černé pole: padne otázka ano/ne.</p>' : ""}<button class="prim" data-act="popen" ${sel !== null ? "" : "disabled"}>${sel !== null ? "Otevřít pole " + (sel + 1) : "Vyber pole"}</button><button data-act="preset">Vynulovat pyramidu</button>`;
+      const p = S.pyr, f = S.fast, nm = i => i == null ? "?" : esc(P()[i].name);
+      if (f) {
+        h += `<div class="qc"><div class="st"><span>Rychlá minuta · ${nm(f.pl)} · správně ${f.ok} z ${f.n}</span><span class="tnum"></span></div>`;
+        if (f.on) h += `<div class="q">${esc(f.cur[0])}</div><div class="an"><small>Správná odpověď</small>${esc(f.cur[1])}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="fok">Správně</button><button class="bbad" data-act="fbad">Špatně / dál</button></div>`;
+        else h += `<div class="q">Konec! ${nm(f.pl)}: ${f.ok} správných, +${f.ok} bodů.</div><button class="prim" data-act="fdone">Hotovo</button>`;
+        h += `</div>`;
+      } else if (p) {
+        const c = p.cur, tn = t => esc(pn(t));
+        h += `<p class="note">${esc(p.label)} · ${tn(0)} × ${tn(1)}</p>`;
+        if (p.win !== null && (!c || c.stage === "done")) h += `<div class="winm">Vyhrává ${tn(p.win)} (+${p.m === 2 ? 5 : 3} b)<button class="prim" data-act="pback" style="margin-top:10px;background:#08132e;color:#fff">Zpět na pavouka</button></div>`;
+        h += `<div class="turn p${p.turn}"><span class="sp">Na tahu: ${tn(p.turn)}</span><button data-act="pturn">Přepnout</button></div>`;
+        if (c && c.stage !== "done") h += `<div class="qc" style="border-color:var(--${c.team ? "b" : "a"})"><div class="st"><span>Pole ${c.k + 1}${c.yn ? " · ano/ne" : ""} · ${c.stage === "steal" ? "šance pro soupeře: " : "odpovídá: "}${tn(c.team)}</span><span class="tnum"></span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Správná odpověď</small>${esc(c.a)}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="pok">Správně</button><button class="bbad" data-act="pbad">Špatně</button></div><div class="row"><button data-act="pshow">${c.showA ? "Skrýt odpověď na TV" : "Ukázat odpověď na TV"}</button><button data-act="ptimer">Znovu spustit čas</button></div><p class="note">${c.yn ? "Špatná odpověď na ano/ne dá pole soupeři." : c.stage === "ask" ? "Po „Špatně“ dostane šanci soupeř." : "Po „Špatně“ pole zčerná."}</p></div>`;
+        else if (c) h += `<div class="qc"><div class="st"><span>${esc(c.res || "")}</span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Odpověď</small>${esc(c.a)}</div><button class="prim" data-act="pclose">${p.win !== null ? "Zavřít otázku" : "Další tah – " + tn(p.turn)}</button></div>`;
+        else if (p.win === null) h += `<div class="bd">${pyrSVG(p, sel, true)}</div>${sel !== null && p.cells[sel] === "x" ? '<p class="note">Černé pole: padne otázka ano/ne.</p>' : ""}<button class="prim" data-act="popen" ${sel !== null ? "" : "disabled"}>${sel !== null ? "Otevřít pole " + (sel + 1) : "Vyber pole"}</button>`;
+        h += `<button data-act="preset">Zrušit tento zápas</button>`;
+      } else {
+        const br = bracket(S.az, P()), nx = nextMatch(), started = S.az.win.some(w => w != null);
+        h += `<div class="qc"><div class="q">Pavouk AZ-kvízu</div><div class="al">${br.map((m, j) => m ? `<div><span>${MATCH[j]}</span><b>${nm(m[0])} × ${nm(m[1])}${S.az.win[j] != null ? " → " + nm(S.az.win[j]) : ""}</b></div>` : "").join("")}</div>${P().length >= 4 && !started ? `<button data-act="draw">${S.az.order ? "Losovat znovu" : "Losovat dvojice"}</button>` : ""}</div>`;
+        if (nx >= 0) h += `<button class="prim" data-act="play" data-k="${nx}">Hrát: ${MATCH[nx]} (${nm(br[nx][0])} × ${nm(br[nx][1])})</button>`;
+        else if (!S.az.fastDone) h += `<button class="prim" data-act="fstart">Rychlá minuta pro vítěze: ${nm(S.az.win[2])}</button><p class="note">60 sekund, co nejvíc otázek. Každá správná je bod.</p>`;
+        else h += `<div class="winm">AZ-kvíz vyhrál ${nm(S.az.win[2])}. Pokračuj dalším kolem nahoře.</div>`;
+        if (started) h += `<button data-act="azreset">Začít AZ-kvíz od začátku</button>`;
+      }
     } else if (S.part === "score") {
       h += `<div class="qc"><div class="q">Skóre</div><div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${p.score} b <button data-act="adj" data-k="${i}" style="min-height:32px;padding:2px 10px;margin-left:8px">±</button></b></div>`).join("")}</div></div><div class="row"><button data-act="showscore">Ukázat skóre na TV</button><button data-act="end">Vyhlásit konečné pořadí</button></div>`;
     } else {
@@ -316,12 +356,19 @@ async function runMod(pair, join) {
   document.addEventListener("click", e => {
     const el = e.target.closest("[data-act]"); if (!el || el.disabled) return; const a = el.dataset.act, k = el.dataset.k;
     const A = {
-      part: () => { const v = isNaN(+k) ? k : +k; sel = null; act(() => { S.part = v; if (v === "lobby" || v === "pyr") S.phase = v }) },
+      part: () => { const v = isNaN(+k) ? k : +k; sel = null; act(() => { S.part = v; if (v === "lobby") S.phase = v; else if (v === "pyr") S.phase = S.fast ? "fast" : S.pyr ? "pyr" : "az" }) },
       sel: () => { sel = +k; render() }, popen: pOpen, pok: pGood, pbad: pBad,
       pshow: () => act(() => { S.pyr.cur.showA = !S.pyr.cur.showA }), ptimer: () => act(() => setTimer(S.pyr.cur.yn || S.pyr.cur.stage === "steal" ? 10 : 20)),
       pclose: () => act(() => { S.pyr.cur = null }), pturn: () => act(() => { S.pyr.turn = 1 - S.pyr.turn }),
-      preset: () => sheet(`<h3>Vynulovat pyramidu?</h3><div class="big2"><button class="bbad" data-act="presetY">Ano</button><button data-act="x">Zrušit</button></div>`),
-      presetY: () => { closeSheet(); act(() => { const p = S.pyr; S.pyr = { cells: Array(N).fill(null), turn: 0, cur: null, win: null, un: p.un, uy: p.uy } }) },
+      preset: () => sheet(`<h3>Zrušit tento zápas?</h3><p class="note">Vrátíš se na pavouka a zápas se dá rozehrát znovu.</p><div class="big2"><button class="bbad" data-act="presetY">Ano</button><button data-act="x">Ne</button></div>`),
+      presetY: () => { closeSheet(); act(() => { S.pyr = null; S.phase = "az" }) },
+      draw: () => act(() => { const o = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = crypto.getRandomValues(new Uint8Array(1))[0] % (i + 1);[o[i], o[j]] = [o[j], o[i]] } S.az.order = o; S.phase = "az"; fx("show") }),
+      play: () => { sel = null; act(() => { if (!S.az.order) S.az.order = P().map((_, i) => i); S.pyr = newPyr(+k); S.phase = "pyr"; fx("open") }) },
+      pback: () => act(() => { const p = S.pyr; S.az.win[p.m] = p.pl[p.win]; S.pyr = null; S.phase = "az" }),
+      fstart: () => act(() => { S.fast = { pl: S.az.win[2], n: 0, ok: 0, on: true, cur: deck("fast", "uf") }; S.phase = "fast"; setTimer(60); fx("open") }),
+      fok: () => fNext(true), fbad: () => fNext(false), fdone: () => act(() => { S.fast = null; S.phase = "az" }),
+      azreset: () => sheet(`<h3>Začít AZ-kvíz od začátku?</h3><p class="note">Smaže výsledky semifinále i finále. Body zůstanou.</p><div class="big2"><button class="bbad" data-act="azresetY">Ano</button><button data-act="x">Ne</button></div>`),
+      azresetY: () => { closeSheet(); act(() => { S.az = { order: null, win: [null, null, null], fastDone: false }; S.pyr = null; S.fast = null; S.phase = "az" }) },
       startq: () => startQ(+k), showans: showAns, qtimer: () => act(() => setTimer(DUR[QL[S.qi].t] || 30)),
       truthK: () => setTruth(QL[S.qi].a), truthN: () => { const v = num($("tin").value); if (v === null) { $("tin").focus(); return } $("tin").blur(); setTruth(v) },
       truthW: () => setTruth(k), truthA: () => setTruth(+k), truthO: () => { const v = mOrd.slice(); mOrd = []; setTruth(v) }, truthX: () => { setTruth(null) },
@@ -334,7 +381,7 @@ async function runMod(pair, join) {
       plink: () => { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => { }); el.textContent = "Zkopírováno" },
       mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
       tvlink: () => { navigator.clipboard && navigator.clipboard.writeText(tvLink).catch(() => { }); el.textContent = "Zkopírováno" },
-      set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první dva hrají pyramidu)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
+      set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první čtyři hrají AZ-kvíz)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
         <label>Sada otázek: ${esc(data.title || "")} (${(data.pyr || []).length} do pyramidy, ${QL.length} v kolech)<input type="file" id="qf" accept=".json,application/json"></label><button data-act="qdemo">Vrátit ukázkové otázky</button>
         <button class="bbad" data-act="new">Nová hra (smaže skóre)</button><button data-act="x">Zavřít</button>`),
       psave: () => { const n = P().map((p, i) => ($("pn" + i).value.trim() || p.name)); closeSheet(); act(() => { n.forEach((x, i) => P()[i].name = x) }) },
@@ -354,9 +401,10 @@ async function runMod(pair, join) {
   render();
   try { bus = await openBus(M.room, M.b) } catch (e) { conn = "none"; render(); return }
   conn = "ok";
-  bus.on("ms", m => { if (m.cid !== cid && m.S && m.S.players && m.rev > (S.rev ?? -1)) { const n = Math.max(S.n || 0, m.S.n || 0); S = m.S; S.rev = m.rev; S.n = n + 5; hist = []; sel = null; mOrd = []; ready = true; save(); render(); pubState() } });
+  bus.on("ms", m => { if (m.cid !== cid && m.S && m.S.players && m.S.az && m.rev > (S.rev ?? -1)) { const n = Math.max(S.n || 0, m.S.n || 0); S = m.S; S.rev = m.rev; S.n = n + 5; hist = []; sel = null; mOrd = []; ready = true; save(); render(); pubState() } });
   bus.on("md", m => { if (m.cid !== cid && m.data) { data = m.data; LS.set("rk.data", data); build(); render() } });
   if (!ready) setTimeout(() => { if (!ready) { ready = true; S.rev = 0; commit() } }, 3000); else { bus.pub("ms", { cid, rev: S.rev, S }, true); pubData() }
+  openBus("join|" + joinCode(M.room, M.b), M.b).then(jb => { const pj = () => jb.pub("j", { room: M.room, b: M.b }, true); pj(); setInterval(pj, 60000) }).catch(() => { });
   bus.on("a", m => {
     if (m.k === "hi") { const was = m.r === "tv" ? Date.now() - seenTV < 13000 : Date.now() - (seen[m.p] || 0) < 13000; if (m.r === "tv") seenTV = Date.now(); else if (m.p >= 0 && m.p < P().length) seen[m.p] = Date.now(); if (!was) { render(); pubState() } return }
     if (m.k === "ans" && S.phase === "q" && S.stage === "ask" && m.qi === S.qi && m.p >= 0 && m.p < P().length) {
@@ -397,13 +445,13 @@ async function runPlayer(arg) {
     if (!st) return;
     if (me !== null && me >= st.players.length) me = null;
     if (st.phase === "q" && st.q.id !== my.qi) { my = { qi: st.q.id, v: null, sent: false, at: 0 }; ord = [] }
-    const key = JSON.stringify([me, st.phase, st.q && st.q.id, st.stage, st.players.map(p => [p.name, p.score]), st.tip, st.pyr.turn, st.truth, me !== null && st.answered && st.answered[me]]);
+    const key = JSON.stringify([me, st.phase, st.q && st.q.id, st.stage, st.players.map(p => [p.name, p.score]), st.tip, st.truth, me !== null && st.answered && st.answered[me]]);
     if (!force && key === lastKey) return; lastKey = key;
     if (me === null) { wrap(`<h1>${esc(st.title)}</h1><p class="note">Za koho hrajete?</p><div class="ch">${st.players.map((p, i) => `<button class="p${i}" data-pa="me" data-k="${i}" style="border-color:var(--pc)"><span class="l">${i + 1}</span><span>${esc(p.name)}</span></button>`).join("")}</div>`); return }
-    const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div><p class="note">Hra ${secret.slice(0, 4).toUpperCase()}</p>`;
+    const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div><p class="note">Kód hry ${joinCode(secret, b)}</p>`;
     let h = head;
     if (st.phase === "lobby") h += `<div class="center"><h1>Jste ve hře</h1><p class="note">Sledujte televizi, za chvíli začínáme.</p></div>`;
-    else if (st.phase === "pyr") h += `<div class="center"><h1>Pyramida</h1><p class="note">Odpovídáte nahlas. Na tahu: <b>${esc(P[st.pyr.turn].name)}</b></p></div>`;
+    else if (st.phase === "pyr" || st.phase === "az" || st.phase === "fast") h += `<div class="center"><h1>${esc(st.azName || "AZ-kvíz")}</h1><p class="note">Hraje se nahlas, sledujte televizi.</p></div>`;
     else if (st.phase === "score" || st.phase === "end") h += `<div class="center"><h1>${P[me].score} bodů</h1><p class="note">Pořadí je na televizi.</p></div>`;
     else {
       const q = st.q, names = q.items || st.names || [];
