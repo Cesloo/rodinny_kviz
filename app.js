@@ -6,9 +6,11 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const VER = "9", ROOM = "klimkovice-rodinny-kviz-2026";
+setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && t !== VER) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
-const BASE = location.origin + location.pathname + location.search;
+const BASE = location.origin + location.pathname + (BOV ? location.search : "?v=" + VER);
 const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, "0")).join("");
 const te = new TextEncoder(), td = new TextDecoder();
 const LS = { get(k) { try { return JSON.parse(localStorage.getItem(k)) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) { } } };
@@ -135,16 +137,8 @@ const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
 function runStart() {
   const demo = { cells: [0, 1, 0, null, 1, 0, null, 1, null, 0, 1, null, null, null, 0, null, null, null, 1, null, null], cur: null };
   app.innerHTML = `<div class="start"><div class="in"><div class="logo">${pyrSVG(demo, -1, false)}</div><h1>Rodinný kvíz</h1><p>Televize ukazuje hru, moderátor ji řídí z mobilu, hráči odpovídají na svých telefonech.</p>
-  <div class="roles"><a class="tv" href="#tv"><b>Tohle je televize</b><span>Ukáže QR kód, kterým ji moderátor připojí ke hře.</span></a>
-  <a class="md" href="#m"><b>Jsem moderátor</b><span>Jen pokud televizi nejde připojit kódem. Jinak naskenuj QR kód z televize.</span></a></div>
-  <div class="roles"><div class="join"><b>Mám kód hry</b><input id="jc" maxlength="6" placeholder="např. 0A1B2C" autocapitalize="characters" autocomplete="off"><div class="row"><button data-j="p">Jsem hráč</button><button data-j="tv">Televize</button><button data-j="m">Moderátor</button></div><span id="jm"></span></div></div>
-  <p>Kód hry je na televizi vpravo dole. Hráči se můžou připojit i QR kódem.</p></div></div>`;
-  document.addEventListener("click", async e => {
-    const el = e.target.closest("[data-j]"); if (!el) return; const code = $("jc").value.trim().toUpperCase(), msg = $("jm");
-    if (!/^[0-9][0-9A-F]{5}$/.test(code)) { msg.textContent = "Kód má šest znaků, třeba 0A1B2C."; return }
-    msg.textContent = "Hledám hru…";
-    try { const jb = await openBus("join|" + code, +code[0]); let ok = false; jb.on("j", m => { if (m && m.room && !ok) { ok = true; clearInterval(iv); location.hash = el.dataset.j + "=" + m.room + "." + m.b } }); const iv = setInterval(() => jb.pub("jq", {}), 1000); jb.pub("jq", {}); setTimeout(() => { if (!ok) { clearInterval(iv); msg.textContent = "Hra s tímto kódem neběží. Zkontrolujte kód na televizi a že je televize zapnutá."; jb.end() } }, 9000) } catch (err) { msg.textContent = "Nejde se připojit k internetu." }
-  });
+  <div class="roles"><a class="tv" href="#tv"><b>Televize</b><span>Hlavní obrazovka hry.</span></a><a class="md" href="#m"><b>Moderátor</b><span>Řídí celou hru a vidí správné odpovědi.</span></a><a href="#p"><b>Hráč</b><span>Odpovídá na svém mobilu nebo notebooku.</span></a><a href="#c"><b>Kamera</b><span>Snímá soutěžícího při AZ-kvízu.</span></a></div>
+  <p>Běží vždy jedna společná hra. Verze ${VER}.</p></div></div>`;
 }
 
 /* =====================================================================
@@ -153,8 +147,10 @@ function runStart() {
 async function runTV(arg) {
   T.sound = true;
   const shell = inner => `<div class="tv">${inner}<div id="conn"></div></div>`;
-  if (!arg) {
-    app.innerHTML = shell(`<div></div><div class="stage pair"><div><h1>Připojuji televizi…</h1></div></div>`);
+  app.innerHTML = shell(`<div></div><div class="stage pair"><div><h1>Připojuji televizi…</h1></div></div>`);
+  let b0; try { b0 = await anyBroker() } catch (e) { app.innerHTML = shell(`<div></div><div class="stage pair"><div><h1>Nejde se připojit k internetu</h1><p>Zkontrolujte připojení a načtěte stránku znovu.</p></div></div>`); return }
+  arg = ROOM + "." + b0;
+  if (false) {
     let b; try { b = await anyBroker() } catch (e) { app.innerHTML = shell(`<div></div><div class="stage pair"><div><h1>Nejde se připojit k internetu</h1><p>Zkontrolujte připojení televize a načtěte stránku znovu.</p></div></div>`); return }
     const tvid = rnd(10), bus = await openBus(tvid, b);
     bus.on("pair", m => { if (m && m.room) { location.hash = "tv=" + m.room + "." + m.b } });
@@ -163,17 +159,14 @@ async function runTV(arg) {
   }
   const [secret, bs] = arg.split("."), b = +bs || 0;
   let st = null, lastN = -1, sid = null, lastFx = -1, started = false, lastAt = 0;
-  const code = joinCode(secret, b), pLink = BASE + "#p=" + secret + "." + b, mLink = BASE + "#m=" + secret + "." + b, cLink = BASE + "#c=" + secret + "." + b;
-  const codes = big => `<div class="codes${big ? " big" : ""}"><div><div class="qr" data-url="${esc(pLink)}">${qrSvg(pLink)}</div><div class="qcap">Hráči</div></div><div><div class="qr" data-url="${esc(mLink)}">${qrSvg(mLink)}</div><div class="qcap">Moderátor</div></div>${big ? `<div><div class="qr" data-url="${esc(cLink)}">${qrSvg(cLink)}</div><div class="qcap">Kamera</div></div>` : ""}</div>`;
-  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="cam p0 hide" id="cam0"><video autoplay playsinline muted></video><span></span></div><div class="cam p1 hide" id="cam1"><video autoplay playsinline muted></video><span></span></div><div class="over hide" id="cod"><div><h1 style="font-size:4vw">Připojení ke hře</h1>${codes(true)}<p>Notebook: ${esc(location.host + location.pathname)} · kód hry <b>${code}</b></p><p>Zavřete kliknutím nebo tlačítkem OK.</p></div></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
+  const pLink = BASE + "#p", mLink = BASE + "#m", cLink = BASE + "#c";
+  const codes = big => `<div class="codes${big ? " big" : " small"}"><div><div class="qr" data-url="${esc(pLink)}">${qrSvg(pLink)}</div><div class="qcap">Hráči</div></div><div><div class="qr" data-url="${esc(mLink)}">${qrSvg(mLink)}</div><div class="qcap">Moderátor</div></div><div><div class="qr" data-url="${esc(cLink)}">${qrSvg(cLink)}</div><div class="qcap">Kamera</div></div></div>`;
+  app.innerHTML = shell(`<div class="tbar" id="tb"></div><div class="stage" id="stg"></div><div class="cam p0 hide" id="cam0"><video autoplay playsinline muted></video><span></span></div><div class="cam p1 hide" id="cam1"><video autoplay playsinline muted></video><span></span></div><div class="over" id="go"><div><h1>Rodinný kvíz</h1><p id="got">Připojuji…</p><button id="gob">Spustit na celou obrazovku</button></div></div>`);
   $("gob").onclick = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume() } catch (e) { } try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => { }) } catch (e) { } started = true; $("go").classList.add("hide") };
   $("gob").focus();
-  const tog = () => { if (started) $("cod").classList.toggle("hide") };
-  document.addEventListener("click", e => { if (!e.target.closest("#gob")) tog() });
-  document.addEventListener("keydown", e => { if (e.key === "Enter" && started && document.activeElement !== $("gob")) tog() });
+
   let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
   $("got").textContent = "Čekám na moderátora…";
-  openBus("join|" + code, b).then(jb => { jb.on("jq", () => jb.pub("j", { room: secret, b })) }).catch(() => { });
   let cms = LS.get("rk.tvms." + secret), cmd = LS.get("rk.tvmd." + secret);
   bus.on("ms", m => { if (m.S && m.cid !== "tv" && (!cms || m.rev >= cms.rev)) { cms = { cid: "tv", rev: m.rev, S: m.S }; LS.set("rk.tvms." + secret, cms) } });
   bus.on("md", m => { if (m.data && m.cid !== "tv") { cmd = { cid: "tv", data: m.data }; LS.set("rk.tvmd." + secret, cmd) } });
@@ -195,8 +188,8 @@ async function runTV(arg) {
   function cams() { const on = st && st.phase === "pyr" && st.pyr; [0, 1].forEach(i => { const el = $("cam" + i); el.classList.toggle("hide", !(on && streams[i])); if (on) el.querySelector("span").textContent = st.players[st.pyr.pl[i]].name }) }
   bus.on("say", m => { if (started) speak(m, m.text) });
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
-  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Kódy pro připojení: klikněte nebo stiskněte OK · kód hry " + code + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
-  $("conn").textContent = "Kód hry " + code;
+  setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "verze " + VER + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
+  $("conn").textContent = "verze " + VER;
   bus.pub("a", { k: "hi", r: "tv" });
 
   const chips = on => st.players.map((p, i) => `<div class="chip p${i}${on === i ? " on" : ""}${p.on ? "" : " off"}"><span class="sc">${p.score}</span>${esc(p.name)}</div>`).join("");
@@ -208,9 +201,10 @@ async function runTV(arg) {
     const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link, st.az, st.fast]);
     if (key === lastKey) return; lastKey = key;
     const tb = $("tb"), sg = $("stg");
+    setTimeout(() => { if (st.phase !== "lobby" && !tb.querySelector(".codes")) tb.insertAdjacentHTML("beforeend", codes(false)) }, 0);
     if (st.phase === "lobby") {
       tb.innerHTML = ""; sg.className = "stage lobby";
-      sg.innerHTML = `<div><h1>${esc(st.title)}</h1><p>Naskenujte kód mobilem a vyberte, za koho hrajete.</p><p>Na notebooku otevřete <b>${esc(location.host + location.pathname)}</b> a zadejte kód <b>${code}</b>.</p><div class="who">${chips(-1)}</div></div>${codes(false)}`;
+      sg.innerHTML = `<div><h1>${esc(st.title)}</h1><p>Naskenujte kód mobilem. Na notebooku otevřete <b>${esc(location.host + location.pathname)}</b>.</p><div class="who">${chips(-1)}</div></div>${codes(true)}`;
     } else if (st.phase === "az") {
       const P = st.players, br = bracket(st.az, P), nm = i => i == null ? "?" : esc(P[i].name);
       tb.innerHTML = `<h2>${esc(st.azName || "AZ-kvíz")}</h2>`; sg.className = "stage brk";
@@ -276,9 +270,8 @@ async function runMod(pair, join) {
   function build() { QL = []; let h = 0; (data.rounds || []).forEach((r, ri) => r.items.forEach((it, ii) => QL.push({ ...it, ri, ii, of: r.items.length, part: r.name, scored: r.scored !== false && it.scored !== false && !(it.t === "order" && !it.a && r.scored === false), hi: it.t === "hilo" ? h++ : 0 }))) }
   const fresh = () => ({ sid: rnd(4), n: 0, title: data.title || "Rodinný kvíz", players: (data.teams || ["Tým 1", "Tým 2"]).map(n => ({ name: n, score: 0 })), phase: "lobby", part: "lobby", pyr: null, az: { order: null, win: [null, null, null], fastDone: false }, fast: null, un: 0, uy: 0, uf: 0, qi: -1, stage: "ask", ans: {}, truth: null, gain: null, tipper: 0, timer: { id: 0, sec: 0, end: 0 }, done: {}, fx: null, fxId: 0 });
   app.innerHTML = `<div class="ph"><div class="center"><h1>Připojuji…</h1></div></div>`;
-  if (join) { const [jr, jb] = join.split("."); if (!M || M.room !== jr) { M = { room: jr, b: +jb || 0 }; ready = false } history.replaceState(null, "", location.pathname + location.search + "#m") }
-  if (!M || !M.room) { let b; try { b = await anyBroker() } catch (e) { app.innerHTML = `<div class="ph"><div class="center"><h1>Nejde se připojit</h1><p class="note">Zkontroluj internet a načti stránku znovu.</p></div></div>`; return } M = { room: rnd(10), b }; }
-  build(); S = M.S && M.S.players && M.S.az ? M.S : fresh(); hist = M.hist || []; S.rev = ready ? S.rev || 0 : -1;
+  { let b; try { b = await anyBroker() } catch (e) { app.innerHTML = `<div class="ph"><div class="center"><h1>Nejde se připojit</h1><p class="note">Zkontroluj internet a načti stránku znovu.</p></div></div>`; return } M = M && M.room === ROOM ? { ...M, b } : { room: ROOM, b }; ready = false }
+  build(); S = M.S && M.S.players && M.S.az ? M.S : fresh(); hist = M.hist || []; S.rev = S.rev || 0;
   const un = t => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
   const lg = t => { (S.log = S.log || []).push([Date.now(), t]); if (S.log.length > 400) S.log.shift() };
   const archive = () => { if (!S || !S.log || !S.log.length) return; const a = LS.get("rk.arch") || []; a.unshift({ t: Date.now(), title: S.title, players: S.players, log: S.log }); LS.set("rk.arch", a.slice(0, 20)) };
@@ -291,7 +284,7 @@ async function runMod(pair, join) {
   const say = text => { if (!tts.on || !tts.key || !tts.voice) return; if (tts.where === "mod") speak(tts, text); else if (bus) bus.pub("say", { text, key: tts.key, voice: tts.voice }) };
   const save = () => LS.set("rk.mod", { room: M.room, b: M.b, S, hist: hist.slice(-25) });
   save();
-  const link = BASE + "#p=" + M.room + "." + M.b, modLink = BASE + "#m=" + M.room + "." + M.b, tvLink = BASE + "#tv=" + M.room + "." + M.b;
+  const link = BASE + "#p", modLink = BASE + "#m", tvLink = BASE + "#tv";
 
   function pubState() {
     if (!bus || !ready) return; const now = Date.now(), q = S.phase === "q" ? QL[S.qi] : null, ask = S.stage === "ask";
@@ -300,7 +293,7 @@ async function runMod(pair, join) {
     if (q) Object.assign(st, { q: { id: S.qi, t: q.t, q: q.q, o: q.o, items: q.items || data.names, unit: q.unit, part: q.part, ii: q.ii, of: q.of, scored: q.scored, tipper: S.tipper }, stage: S.stage, answered: P().map((_, i) => S.ans[i] != null), ans: ask ? {} : S.ans, tip: q.t === "hilo" ? S.ans[S.tipper] ?? null : null, truth: S.stage === "truth" ? S.truth : null, gain: S.stage === "truth" ? S.gain : null, names: data.names });
     bus.pub("s", st, true);
   }
-  function commit() { S.rev = (S.rev || 0) + 1; save(); render(); pubState(); if (bus && ready) bus.pub("ms", { cid, rev: S.rev, S }, true) }
+  function commit() { S.rev = Math.max(Date.now(), (S.rev || 0) + 1); save(); render(); pubState(); if (bus && ready) bus.pub("ms", { cid, rev: S.rev, S }, true) }
   function act(fn) { hist.push(JSON.stringify(S)); if (hist.length > 40) hist.shift(); fn(); commit() }
   const fx = t => { S.fx = t; S.fxId++ };
   const setTimer = sec => { S.timer = { id: S.timer.id + 1, sec, end: sec ? Date.now() + sec * 1000 : 0 } };
@@ -339,13 +332,13 @@ async function runMod(pair, join) {
     const ae = document.activeElement; if (ae && ae.tagName === "INPUT" && app.contains(ae) && ae.dataset.keep) return;
     const now = Date.now(), tvOn = now - seenTV < 13000, pOn = P().filter((_, i) => now - (seen[i] || 0) < 13000).length;
     const rounds = data.rounds || [];
-    let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length} · kód ${joinCode(M.room, M.b)}</span></div>
+    let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length} · verze ${VER}</span></div>
     <p class="note">Části hry (přepneš kdykoli):</p><div class="nav"><button data-act="part" data-k="lobby" class="${S.part === "lobby" ? "on" : ""}">Připojení</button><button data-act="part" data-k="pyr" class="${S.part === "pyr" ? "on" : ""}">${esc(data.azName || "AZ-kvíz")}</button>${rounds.map((r, i) => `<button data-act="part" data-k="${i}" class="${S.part === i ? "on" : ""}">${esc(r.name)}</button>`).join("")}<button data-act="part" data-k="score" class="${S.part === "score" ? "on" : ""}">Skóre</button></div>`;
     if (S.part === "lobby") {
-      h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto stránku, zvol „Tohle je televize“ a kód z obrazovky naskenuj fotoaparátem tohoto mobilu.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}</div><button data-act="tvlink">Zkopírovat přímý odkaz pro televizi nebo notebook</button></div>
+      h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto adresu. Nic dalšího se nenastavuje, televizi řídíš odsud.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}#tv</div><button data-act="tvlink">Zkopírovat odkaz pro televizi</button></div>
       <div class="qc"><div class="q">2. Hráči</div><p class="note">Kód pro hráče je na televizi. Můžeš ho ukázat i tady.</p><div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${now - (seen[i] || 0) < 13000 ? "připojen" : "čeká"}</b></div>`).join("")}</div><button data-act="qr">Ukázat kód pro hráče</button></div>
-      <div class="qc"><div class="q">Když se ovladač ztratí</div><p class="note">Na televizi klikni nebo stiskni OK. Ukáže kódy pro hráče i pro moderátora. Kód „Moderátor“ otevře tenhle ovladač s rozehranou hrou na jakémkoli mobilu.</p><button data-act="mlink">Zkopírovat odkaz moderátora</button></div>
-      <div class="qc"><div class="q">Kamery na soutěžící</div><p class="note">Na televizi klikni nebo stiskni OK a kód „Kamera“ naskenuj mobilem, který bude hráče snímat. Jeden mobil pro hráče vlevo, druhý pro hráče vpravo. Obraz se ukáže u pyramidy.</p><button data-act="clink">Zkopírovat odkaz pro kameru</button></div>
+      <div class="qc"><div class="q">Když se ovladač ztratí</div><p class="note">Kód „Moderátor“ je na televizi nahoře. Otevře tenhle ovladač s rozehranou hrou na jakémkoli zařízení.</p><button data-act="mlink">Zkopírovat odkaz moderátora</button></div>
+      <div class="qc"><div class="q">Kamery na soutěžící</div><p class="note">Kód „Kamera“ z televize naskenuj mobilem, který bude hráče snímat. Jeden mobil pro hráče vlevo, druhý pro hráče vpravo. Obraz se ukáže u pyramidy.</p><button data-act="clink">Zkopírovat odkaz pro kameru</button></div>
       <button class="prim" data-act="part" data-k="pyr">Začít AZ-kvízem</button>`;
     } else if (S.part === "pyr") {
       const p = S.pyr, f = S.fast, nm = i => i == null ? "?" : esc(P()[i].name);
@@ -429,7 +422,7 @@ async function runMod(pair, join) {
       undo: () => { if (hist.length) { const n = S.n, r = S.rev; S = JSON.parse(hist.pop()); S.n = n; S.rev = r; sel = null; mOrd = []; commit() } },
       qr: () => sheet(`<h3>Kód pro hráče</h3><div class="qr">${qrSvg(link)}</div><button data-act="plink">Zkopírovat odkaz</button><button data-act="x">Zavřít</button>`),
       plink: () => { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => { }); el.textContent = "Zkopírováno" },
-      clink: () => { navigator.clipboard && navigator.clipboard.writeText(BASE + "#c=" + M.room + "." + M.b).catch(() => { }); el.textContent = "Zkopírováno" },
+      clink: () => { navigator.clipboard && navigator.clipboard.writeText(BASE + "#c").catch(() => { }); el.textContent = "Zkopírováno" },
       tsave: () => { tts = { on: $("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); $("tmsg").textContent = "Uloženo." },
       ttest: async () => { A.tsave(); const t = "Dobrý večer, vítejte u Klimkovického á zet kvízu."; if (tts.where === "mod") { $("tmsg").textContent = "Zkouším…"; $("tmsg").textContent = (await speak(tts, t)) || "Přehráno." } else { if (bus) bus.pub("say", { text: t, key: tts.key, voice: tts.voice }); $("tmsg").textContent = "Odesláno na televizi. Pokud nic nezazní, přepni přehrávání na ovladač." } },
       mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
@@ -459,8 +452,7 @@ async function runMod(pair, join) {
   conn = "ok";
   bus.on("ms", m => { if (m.cid !== cid && m.S && m.S.players && m.S.az && m.rev > (S.rev ?? -1)) { const n = Math.max(S.n || 0, m.S.n || 0); S = m.S; S.rev = m.rev; S.n = n + 5; hist = []; sel = null; mOrd = []; ready = true; save(); render(); pubState() } });
   bus.on("md", m => { if (m.cid !== cid && m.data) { data = m.data; LS.set("rk.data", data); build(); render() } });
-  if (!ready) { let tries = 0; const ask = () => { if (ready) return; if (tries++ < 7) { bus.pub("mq", { from: cid }); setTimeout(ask, 1000) } else { ready = true; S.rev = 0; commit() } }; ask() } else { bus.pub("ms", { cid, rev: S.rev, S }); pubData() }
-  openBus("join|" + joinCode(M.room, M.b), M.b).then(jb => { jb.on("jq", () => jb.pub("j", { room: M.room, b: M.b })) }).catch(() => { });
+  if (!ready) { let tries = 0; const ask = () => { if (ready) return; if (tries++ < 3) { bus.pub("mq", { from: cid }); setTimeout(ask, 900) } else { ready = true; render(); pubState(); bus.pub("ms", { cid, rev: S.rev, S }); pubData() } }; ask() } else { bus.pub("ms", { cid, rev: S.rev, S }); pubData() }
   bus.on("mq", m => { if (m.from !== cid && ready) { bus.pub("ms", { cid, rev: S.rev, S }); pubData() } });
   bus.on("a", m => {
     if (m.k === "hi") { const was = m.r === "tv" ? Date.now() - seenTV < 13000 : Date.now() - (seen[m.p] || 0) < 13000; if (m.r === "tv") seenTV = Date.now(); else if (m.p >= 0 && m.p < P().length) seen[m.p] = Date.now(); if (!was) { render(); pubState() } return }
@@ -472,14 +464,10 @@ async function runMod(pair, join) {
     }
   });
   setInterval(() => { const c = bus.ok ? "ok" : "none"; if (c !== conn) { conn = c; render() } pubState() }, 3000);
+  setInterval(() => { if (ready) bus.pub("ms", { cid, rev: S.rev, S }) }, 7000);
   let lastOn = ""; setInterval(() => { const k = P().map((_, i) => Date.now() - (seen[i] || 0) < 13000).join() + (Date.now() - seenTV < 13000); if (k !== lastOn) { lastOn = k; render() } }, 2000);
   render(); pubState();
 
-  if (pair) {
-    const [tvid, tb] = pair.split(".");
-    try { const pb = await openBus(tvid, +tb || 0); for (let i = 0; i < 4; i++) { pb.pub("pair", { room: M.room, b: M.b }); await new Promise(r => setTimeout(r, 1200)) } pb.end() } catch (e) { }
-    history.replaceState(null, "", location.pathname + location.search + "#m");
-  }
 }
 
 /* =====================================================================
@@ -505,7 +493,7 @@ async function runPlayer(arg) {
     const key = JSON.stringify([me, st.phase, st.q && st.q.id, st.stage, st.players.map(p => [p.name, p.score]), st.tip, st.truth, me !== null && st.answered && st.answered[me]]);
     if (!force && key === lastKey) return; lastKey = key;
     if (me === null) { wrap(`<h1>${esc(st.title)}</h1><p class="note">Za koho hrajete?</p><div class="ch">${st.players.map((p, i) => `<button class="p${i}" data-pa="me" data-k="${i}" style="border-color:var(--pc)"><span class="l">${i + 1}</span><span>${esc(p.name)}</span></button>`).join("")}</div>`); return }
-    const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div><p class="note">Kód hry ${joinCode(secret, b)}</p>`;
+    const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div>`;
     let h = head;
     if (st.phase === "lobby") h += `<div class="center"><h1>Jste ve hře</h1><p class="note">Sledujte televizi, za chvíli začínáme.</p></div>`;
     else if (st.phase === "pyr" || st.phase === "az" || st.phase === "fast") h += `<div class="center"><h1>${esc(st.azName || "AZ-kvíz")}</h1><p class="note">Hraje se nahlas, sledujte televizi.</p></div>`;
@@ -582,12 +570,8 @@ async function runCam(arg) {
 const h = location.hash.slice(1);
 addEventListener("hashchange", () => location.reload());
 if (!window.crypto || !crypto.subtle) app.innerHTML = `<div class="start"><div class="in"><h1>Tento prohlížeč nestačí</h1><p>Stránka potřebuje zabezpečené připojení (https) a novější prohlížeč.</p></div></div>`;
-else if (h === "tv") runTV(null);
-else if (h.startsWith("tv=")) runTV(h.slice(3));
-else if (h === "m") runMod(null);
-else if (h.startsWith("m=")) runMod(null, h.slice(2));
-else if (h.startsWith("pair=")) runMod(h.slice(5));
-else if (h.startsWith("p=")) runPlayer(h.slice(2));
-else if (h.startsWith("c=")) runCam(h.slice(2));
+else if (h.startsWith("tv")) runTV(null);
+else if (h.startsWith("m") || h.startsWith("pair")) runMod(null);
+else if (h.startsWith("p") || h.startsWith("c")) anyBroker().then(b => (h.startsWith("c") ? runCam : runPlayer)(ROOM + "." + b)).catch(() => { app.innerHTML = `<div class="start"><div class="in"><h1>Nejde se připojit</h1><p>Zkontrolujte internet a načtěte stránku znovu.</p></div></div>` });
 else runStart();
 })();
