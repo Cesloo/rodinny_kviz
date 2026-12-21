@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "16", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "17", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -309,7 +309,8 @@ async function runMod(pair, join) {
   const dl = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/plain;charset=utf-8" })); a.download = name; document.body.appendChild(a); a.click(); a.remove() };
   const reset = () => { archive(); const r = (S.rev || 0) + 1; S = fresh(); S.rev = r };
   const pubData = () => { if (bus) bus.pub("md", { cid, data }, true) };
-  let famNew = null, famMsg = "";
+  let famNew = null, famMsg = "", famForce = false;
+  { const hk = location.hash.match(/^#m=(.+)$/); if (hk) { LS.set("rk.fampw", decodeURIComponent(hk[1]).trim().toLowerCase()); famForce = true; history.replaceState(null, "", location.pathname + location.search + "#m") } }
   const applyData = d => { data = d; LS.set("rk.data", d); build(); hist = []; reset(); S.part = "lobby"; S.phase = "lobby"; commit(); pubData() };
   const famTry = async (pw, manual) => { try { const d = await famLoad(pw); LS.set("rk.fampw", pw.trim().toLowerCase()); famMsg = ""; if (JSON.stringify(d) !== JSON.stringify(data)) { if (manual || !(S.log && S.log.length)) applyData(d); else { famNew = d; render() } } else render() } catch (e) { if (manual) { famMsg = "Heslo nesedí, zkus to znovu."; render() } } };
   let tts = LS.get("rk.tts") || { on: false, where: "tv", key: "", voice: "" };
@@ -371,7 +372,7 @@ async function runMod(pair, join) {
     let h = `<div class="mtop"><span class="dot ${conn === "ok" ? (tvOn ? "ok" : "wait") : "none"}"></span><span>${conn !== "ok" ? "Bez spojení se serverem" : tvOn ? "Televize připojena" : "Televize nepřipojena"} · hráči ${pOn}/${P().length} · verze ${VER} · otázky: ${esc(data.title || "")}</span></div>
     <p class="note">Části hry (přepneš kdykoli):</p><div class="nav"><button data-act="part" data-k="lobby" class="${S.part === "lobby" ? "on" : ""}">Připojení</button><button data-act="part" data-k="pyr" class="${S.part === "pyr" ? "on" : ""}">${esc(data.azName || "AZ-kvíz")}</button>${rounds.map((r, i) => `<button data-act="part" data-k="${i}" class="${S.part === i ? "on" : ""}">${esc(r.name)}</button>`).join("")}<button data-act="part" data-k="score" class="${S.part === "score" ? "on" : ""}">Skóre</button></div>`;
     if (S.part === "lobby") {
-      if (!LS.get("rk.fampw")) h += `<div class="winm">Teď běží jen ukázkové otázky.<label style="color:#08132e;display:grid;gap:6px;margin-top:8px">Heslo k rodinným otázkám<input id="fpw" data-keep="1" autocapitalize="off" autocomplete="off"></label><button class="prim" data-act="fam" style="margin-top:10px;background:#08132e;color:#fff">Načíst rodinné otázky</button><p>${esc(famMsg)}</p></div>`;
+      if (data.title === "ukázkové") h += `<div class="winm">Teď běží jen ukázkové otázky.<label style="color:#08132e;display:grid;gap:6px;margin-top:8px">Heslo k rodinným otázkám<input id="fpw" data-keep="1" autocapitalize="off" autocomplete="off"></label><button class="prim" data-act="fam" style="margin-top:10px;background:#08132e;color:#fff">Načíst rodinné otázky</button><p>${esc(famMsg)}</p></div>`;
       if (famNew) h += `<div class="winm">Jsou připravené novější rodinné otázky.<button class="prim" data-act="famnew" style="margin-top:10px;background:#08132e;color:#fff">Načíst je (vynuluje rozehranou hru)</button></div>`;
       h += `<div class="qc"><div class="q">1. Televize</div><p class="note">Na televizi otevři tuto adresu. Nic dalšího se nenastavuje, televizi řídíš odsud.</p><div class="an"><small>Adresa pro televizi</small>${esc(location.host + location.pathname)}#tv</div><button data-act="tvlink">Zkopírovat odkaz pro televizi</button></div>
       <div class="qc"><div class="q">2. Hráči</div><p class="note">Kód pro hráče je na televizi. Můžeš ho ukázat i tady.</p><div class="al">${P().map((p, i) => `<div class="p${i}"><span>${esc(p.name)}</span><b>${now - (seen[i] || 0) < 13000 ? "připojen" : "čeká"}</b></div>`).join("")}</div><button data-act="qr">Ukázat kód pro hráče</button></div>
@@ -528,7 +529,7 @@ async function runMod(pair, join) {
   });
   setInterval(() => { const c = bus.ok ? "ok" : "none"; if (c !== conn) { conn = c; render() } pubState() }, 3000);
   setInterval(() => { if (ready) bus.pub("ms", { cid, rev: S.rev, S }) }, 7000);
-  setTimeout(() => { const fp = LS.get("rk.fampw"); if (fp) famTry(fp, false) }, 5000);
+  setTimeout(() => { const fp = LS.get("rk.fampw"); if (fp) famTry(fp, famForce) }, 4000);
   let lastOn = ""; setInterval(() => { const k = P().map((_, i) => Date.now() - (seen[i] || 0) < 13000).join() + (Date.now() - seenTV < 13000); if (k !== lastOn) { lastOn = k; render() } }, 2000);
   render(); pubState();
 
