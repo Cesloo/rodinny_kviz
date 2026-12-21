@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "13", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "14", ROOM = "klimkovice-rodinny-kviz-2026";
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
@@ -87,6 +87,19 @@ function pyrSVG(p, sel, act) {
 }
 const joinCode = (room, b) => b + room.slice(0, 5).toUpperCase();
 const MATCH = ["1. semifinále", "2. semifinále", "Finále"];
+/* ---- bonus pro vítěze: mapa kraje a losování výhry ---- */
+const CATS = ["Město", "Osobnost", "Pověst a zajímavost", "Zeměpis", "Voda a hory"];
+const OKR = [
+  { n: "Bruntál", p: "20,120 110,40 200,60 230,150 200,250 110,270 40,220", c: [125, 160], q: [["Které horské lázně v Jeseníkách leží v okrese Bruntál?", "Karlova Studánka"], ["Který rodák z Úvalna prosadil v roce 1848 zrušení roboty?", "Hans Kudlich"], ["Kolik metrů měří Praděd, nejvyšší hora Moravy a Slezska?", "1491 m"], ["Jak se jmenuje největší přehrada v kraji, postavená na řece Moravici?", "Slezská Harta"], ["Které město na řece Opavě u polských hranic těžce zasáhla povodeň v září 2024?", "Krnov"]] },
+  { n: "Opava", p: "200,60 300,40 380,90 370,170 300,200 230,150", c: [295, 120], q: [["Které město bylo historickým hlavním městem českého Slezska?", "Opava"], ["Který básník, autor Slezských písní, se narodil v Opavě?", "Petr Bezruč"], ["Která značka sušenek a oplatků nese latinské jméno Opavy?", "Opavia"], ["Jak se říká kraji kolem Hlučína, který do roku 1920 patřil Německu?", "Hlučínsko (Prajzská)"], ["Která řeka se v Opavě vlévá do řeky Opavy?", "Moravice"]] },
+  { n: "Nový Jičín", p: "200,250 230,150 300,200 340,250 330,340 240,360 180,320", c: [262, 275], q: [["Jaký oděvní doplněk se v Novém Jičíně vyrábí už přes dvě stě let?", "Klobouky (Tonak)"], ["Který čtyřnásobný olympijský vítěz v běhu se narodil v Kopřivnici?", "Emil Zátopek"], ["Jak se jmenuje štramberská pochoutka z perníkového těsta, o které vypráví pověst o Tatarech?", "Štramberské uši"], ["Ve kterém okrese leží Bílovec, kde se narodili Martin a Markéta?", "V okrese Nový Jičín"], ["Která řeka protéká chráněnou krajinnou oblastí Poodří?", "Odra"]] },
+  { n: "Ostrava-město", p: "300,200 370,170 420,200 410,260 340,250", c: [368, 220], q: [["Jak se jmenuje ostravská ulice proslulá bary a kluby?", "Stodolní"], ["Který tenista, vítěz osmi grandslamů ve dvouhře, se narodil v Ostravě?", "Ivan Lendl"], ["Jak se jmenuje ostravská halda, která uvnitř stále hoří?", "Halda Ema"], ["Do kterého okresu patří Klimkovice dnes a do kterého patřily dřív?", "Dnes Ostrava-město, dříve Nový Jičín"], ["Která řeka odděluje Moravskou Ostravu od Slezské?", "Ostravice"]] },
+  { n: "Karviná", p: "370,170 380,90 470,110 520,180 470,240 420,200", c: [445, 165], q: [["Které lázně jsou součástí Karviné?", "Lázně Darkov"], ["Který tenista, dvojnásobný vítěz Davisova poháru, se narodil v Karviné?", "Radek Štěpánek"], ["Kterému karvinskému kostelu se kvůli poddolování říká česká Pisa?", "Kostelu svatého Petra z Alkantary"], ["Které hornické město, založené v roce 1955, je největší v okrese Karviná?", "Havířov"], ["Která řeka tvoří v Českém Těšíně státní hranici s Polskem?", "Olše"]] },
+  { n: "Frýdek-Místek", p: "340,250 410,260 420,200 470,240 540,300 500,400 400,410 330,340", c: [430, 320], q: [["Která řeka odděluje Frýdek od Místku?", "Ostravice"], ["Která zpěvačka, populární v Česku i v Polsku, se narodila v Třinci?", "Ewa Farna"], ["Jak se jmenoval beskydský zbojník přezdívaný pán Lysé hory?", "Ondráš"], ["Která hora je nejvyšší v Moravskoslezských Beskydech?", "Lysá hora (1323 m)"], ["Jak se jmenuje přehrada na řece Ostravici v Beskydech?", "Šance"]] }
+];
+const PRIZES = ["Čokoláda", "Nemusí mýt nádobí", "Výběr filmu na večer", "Poslední kousek cukroví", "Masáž zad od poraženého finalisty", "Snídaně do postele", "Sto korun", "Potlesk vestoje"];
+function mapSVG(m) { return `<svg viewBox="0 20 560 400" role="img" aria-label="Mapa okresů Moravskoslezského kraje">${OKR.map((o, i) => `<g class="okr${m.ok === i ? " on" : ""}${m.done && m.done[i] != null ? " dn" : ""}"><polygon points="${o.p}"/><text x="${o.c[0]}" y="${o.c[1]}">${esc(o.n.replace("-město", ""))}</text>${m.done && m.done[i] != null ? `<text x="${o.c[0]}" y="${o.c[1] + 24}" class="sc">${m.done[i]}/5</text>` : ""}</g>`).join("")}</svg>` }
+
 function bracket(az, P) { const o = az.order || P.map((_, i) => i), four = P.length >= 4; return four ? [[o[0], o[1]], [o[2], o[3]], [az.win[0], az.win[1]]] : [null, null, [o[0], o[1]]] }
 
 /* ---------- zvuk a časomíra ---------- */
@@ -188,6 +201,7 @@ async function runTV(arg) {
   bus.pub("w", { k: "tvhello" });
   function cams() { const on = st && st.phase === "pyr" && st.pyr; [0, 1].forEach(i => { const el = $("cam" + i); el.classList.toggle("hide", !(on && streams[i])); if (on) el.querySelector("span").textContent = st.players[st.pyr.pl[i]].name }) }
   bus.on("say", m => { if (started) speak(m, m.text) });
+  let spi = 0; setInterval(() => { const el = $("spinv"); if (el && st && st.spin && st.spin.on && !st.spin.prize) { const L = st.spin.list || PRIZES; spi = (spi + 1 + Math.floor(Math.random() * (L.length - 1))) % L.length; el.textContent = L[spi]; if (started) beep(700 + (spi % 4) * 80, .04, "square", .04) } }, 110);
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
   setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "verze " + VER + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
   $("conn").textContent = "verze " + VER;
@@ -199,7 +213,7 @@ async function runTV(arg) {
   function draw() {
     syncTimer(st.timer); cams();
     if (st.fxId !== lastFx) { if (lastFx !== -1 && started && SND[st.fx]) SND[st.fx](); lastFx = st.fxId }
-    const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link, st.az, st.fast]);
+    const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link, st.az, st.fast, st.mapr, st.spin && [st.spin.on, st.spin.prize]]);
     if (key === lastKey) return; lastKey = key;
     const tb = $("tb"), sg = $("stg");
     setTimeout(() => { if (st.phase !== "lobby" && !tb.querySelector(".codes")) tb.insertAdjacentHTML("beforeend", codes(false)) }, 0);
@@ -210,6 +224,14 @@ async function runTV(arg) {
       const P = st.players, br = bracket(st.az, P), nm = i => i == null ? "?" : esc(P[i].name);
       tb.innerHTML = `<h2>${esc(st.azName || "AZ-kvíz")}</h2>`; sg.className = "stage brk";
       sg.innerHTML = br.map((m, j) => m ? `<div class="mt${j === 2 ? " fin" : ""}${st.az.win[j] != null ? " dn" : ""}"><small>${MATCH[j]}</small><div><span class="${st.az.win[j] != null && st.az.win[j] === m[0] ? "w" : ""}">${nm(m[0])}</span><i>×</i><span class="${st.az.win[j] != null && st.az.win[j] === m[1] ? "w" : ""}">${nm(m[1])}</span></div></div>` : "").join("") + (st.az.win[2] != null ? `<div class="mt fin dn"><small>Vítěz AZ-kvízu</small><div><span class="w">${nm(st.az.win[2])}</span></div></div>` : "");
+    } else if (st.phase === "map" && st.mapr) {
+      const m = st.mapr, P = st.players;
+      tb.innerHTML = `<h2>Mapa kraje · ${esc(P[m.pl].name)}</h2>`; sg.className = "stage mapr";
+      sg.innerHTML = `<div class="mapw">${mapSVG(m)}</div><div class="mapq">${m.stage === "pick" ? `<div class="qt">Vyber si okres</div><p>Ke každému okresu je pět otázek: ${CATS.map(esc).join(", ").toLowerCase()}.</p>` : m.stage === "ask" ? `<div class="meta"><span>${esc(OKR[m.ok].n)} · ${m.i + 1}/5 · ${esc(CATS[m.i])}</span><span>Správně: <b>${m.score}</b></span></div><div class="qt">${esc(m.q)}</div>${m.a ? `<div class="ansl">${esc(m.a)}</div>` : ""}` : `<div class="qt">${esc(OKR[m.ok].n)}: ${m.score} z 5</div><p>${esc(P[m.pl].name)}: +${m.score} b</p>`}</div>`;
+    } else if (st.phase === "spin" && st.spin) {
+      const sp = st.spin, P = st.players;
+      tb.innerHTML = `<h2>Losování výhry · ${esc(P[sp.pl].name)}</h2>`; sg.className = "stage spin";
+      sg.innerHTML = sp.prize ? `<div><p>${esc(P[sp.pl].name)} vyhrává</p><h1 class="won">${esc(sp.prize)}</h1></div>` + flakes() : `<div><p>${sp.on ? "Soutěžící se nedívá a řekne STOP" : "Soutěžící se otočí zády k televizi"}</p><h1 id="spinv">${sp.on ? "" : "?"}</h1></div>`;
     } else if (st.phase === "fast" && st.fast) {
       const f = st.fast, P = st.players;
       tb.innerHTML = `<h2>Rychlá minuta · ${esc(P[f.pl].name)}</h2>`; sg.className = "stage quiz";
@@ -290,7 +312,7 @@ async function runMod(pair, join) {
   function pubState() {
     if (!bus || !ready) return; const now = Date.now(), q = S.phase === "q" ? QL[S.qi] : null, ask = S.stage === "ask";
     const pc = S.pyr && S.pyr.cur ? { ...S.pyr.cur } : null; if (pc && !pc.showA) delete pc.a;
-    const st = { sid: S.sid, n: ++S.n, title: S.title, azName: data.azName || "AZ-kvíz", link, phase: S.phase, players: P().map((p, i) => ({ name: p.name, score: p.score, on: now - (seen[i] || 0) < 13000 })), pyr: S.pyr ? { cells: S.pyr.cells, turn: S.pyr.turn, win: S.pyr.win, cur: pc, pl: S.pyr.pl, rows: S.pyr.rows, label: S.pyr.label, sel: S.pyr.sel ?? null } : null, az: S.az, fast: S.fast ? { pl: S.fast.pl, n: S.fast.n, ok: S.fast.ok, on: S.fast.on, q: S.fast.cur[0] } : null, timer: { id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - now) / 1000) }, fx: S.fx, fxId: S.fxId };
+    const st = { sid: S.sid, n: ++S.n, title: S.title, azName: data.azName || "AZ-kvíz", link, phase: S.phase, players: P().map((p, i) => ({ name: p.name, score: p.score, on: now - (seen[i] || 0) < 13000 })), pyr: S.pyr ? { cells: S.pyr.cells, turn: S.pyr.turn, win: S.pyr.win, cur: pc, pl: S.pyr.pl, rows: S.pyr.rows, label: S.pyr.label, sel: S.pyr.sel ?? null } : null, az: S.az, mapr: S.mapr ? { pl: S.mapr.pl, ok: S.mapr.ok, i: S.mapr.i, score: S.mapr.score, stage: S.mapr.stage, done: S.mapr.done, q: S.mapr.stage === "ask" ? mq()[0] : null, a: S.mapr.stage === "ask" && S.mapr.showA ? mq()[1] : null } : null, spin: S.spin ? { ...S.spin, list: data.prizes || PRIZES } : null, fast: S.fast ? { pl: S.fast.pl, n: S.fast.n, ok: S.fast.ok, on: S.fast.on, q: S.fast.cur[0] } : null, timer: { id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - now) / 1000) }, fx: S.fx, fxId: S.fxId };
     if (q) Object.assign(st, { q: { id: S.qi, t: q.t, q: q.q, o: q.o, items: q.items || data.names, unit: q.unit, part: q.part, ii: q.ii, of: q.of, scored: q.scored, tipper: S.tipper }, stage: S.stage, answered: P().map((_, i) => S.ans[i] != null), ans: ask ? {} : S.ans, tip: q.t === "hilo" ? S.ans[S.tipper] ?? null : null, truth: S.stage === "truth" ? S.truth : null, gain: S.stage === "truth" ? S.gain : null, names: data.names });
     bus.pub("s", st, true);
   }
@@ -309,6 +331,9 @@ async function runMod(pair, join) {
   function pFinish() { const p = S.pyr, c = p.cur; c.stage = "done"; c.showA = true; p.turn = 1 - p.turn; setTimer(0); for (const t of [0, 1]) if (p.win === null && wins(p.cells, t, p.rows)) { p.win = t; P()[p.pl[t]].score += p.m === 2 ? 5 : 3; lg(p.label + ": vyhrává " + pn(t)); fx("win") } }
   const pGood = () => act(() => { const p = S.pyr, c = p.cur; p.cells[c.k] = c.team; c.res = pn(c.team) + " bere pole"; lg(p.label + ", pole " + (c.k + 1) + ": " + pn(c.team) + " správně – " + c.q); fx("ok"); pFinish() });
   const pBad = () => act(() => { const p = S.pyr, c = p.cur; fx("bad"); lg(p.label + ", pole " + (c.k + 1) + ": " + pn(c.team) + " špatně – " + c.q); if (c.yn) { p.cells[c.k] = 1 - c.team; c.res = "Pole získává " + pn(1 - c.team); pFinish() } else if (c.stage === "ask") { c.stage = "steal"; c.team = 1 - c.team; setTimer(10) } else { p.cells[c.k] = "x"; c.res = "Pole zčernalo"; pFinish() } });
+  const mapData = () => data.map && data.map.length === OKR.length ? data.map : OKR.map(o => o.q);
+  const mq = () => mapData()[S.mapr.ok][S.mapr.i];
+  const mAns = ok => act(() => { const m = S.mapr; lg("Mapa kraje, " + OKR[m.ok].n + ": " + (ok ? "správně" : "špatně") + " – " + mq()[0]); if (ok) { m.score++; P()[m.pl].score++ } fx(ok ? "ok" : "bad"); m.showA = false; if (m.i < 4) { m.i++; setTimer(20) } else { m.stage = "done"; m.done[m.ok] = m.score; setTimer(0) } });
   const fNext = ok => { const f = S.fast; if (!f || !f.on) return; act(() => { f.n++; if (ok) f.ok++; f.cur = deck("fast", "uf"); fx(ok ? "ok" : "bad") }) };
   setInterval(() => { const f = S.fast; if (ready && f && f.on && Date.now() >= S.timer.end) act(() => { f.on = false; P()[f.pl].score += f.ok; S.az.fastDone = true; setTimer(0); lg("Rychlá minuta: " + P()[f.pl].name + " " + f.ok + " správně z " + f.n); fx("win") }) }, 250);
 
@@ -344,7 +369,21 @@ async function runMod(pair, join) {
       <button class="prim" data-act="part" data-k="pyr">Začít AZ-kvízem</button>`;
     } else if (S.part === "pyr") {
       const p = S.pyr, f = S.fast, nm = i => i == null ? "?" : esc(P()[i].name);
-      if (f) {
+      if (S.mapr) {
+        const m = S.mapr;
+        h += `<div class="qc"><div class="st"><span>Mapa kraje · ${nm(m.pl)}</span><span class="tnum"></span></div>`;
+        if (m.stage === "pick") h += `<div class="q">Který okres si vybral?</div><div class="pool">${OKR.map((o, i) => `<button data-act="mpick" data-k="${i}" ${m.done[i] != null ? "disabled" : ""}>${esc(o.n)}${m.done[i] != null ? " " + m.done[i] + "/5" : ""}</button>`).join("")}</div><button data-act="mend">Ukončit mapu</button>`;
+        else if (m.stage === "ask") h += `<p class="note">${esc(OKR[m.ok].n)} · ${m.i + 1}/5 · ${esc(CATS[m.i])} · správně ${m.score}</p><div class="q">${esc(mq()[0])}</div><div class="an"><small>Správná odpověď</small>${esc(mq()[1])}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="mok">Správně</button><button class="bbad" data-act="mbad">Špatně</button></div><button data-act="mshow">${m.showA ? "Skrýt odpověď na TV" : "Ukázat odpověď na TV"}</button>`;
+        else h += `<div class="q">${esc(OKR[m.ok].n)}: ${m.score} z 5 správně.</div><div class="row"><button data-act="mmore">Další okres</button><button class="bok" data-act="mend">Hotovo</button></div>`;
+        h += `</div>`;
+      } else if (S.spin) {
+        const sp = S.spin;
+        h += `<div class="qc"><div class="st"><span>Losování výhry · ${nm(sp.pl)}</span></div>`;
+        if (sp.prize) h += `<div class="q">Výhra: ${esc(sp.prize)}</div><div class="row"><button data-act="sstart">Losovat znovu</button><button class="bok" data-act="send">Hotovo</button></div>`;
+        else if (sp.on) h += `<div class="q">Výhry běží na televizi. Až soutěžící řekne STOP, zmáčkni to.</div><button class="prim" data-act="sstop">STOP</button>`;
+        else h += `<div class="q">Soutěžící se otočí zády k televizi. Diváci výhry uvidí, on ne.</div><button class="prim" data-act="sstart">Spustit losování</button><button data-act="send">Zrušit</button>`;
+        h += `</div>`;
+      } else if (f) {
         h += `<div class="qc"><div class="st"><span>Rychlá minuta · ${nm(f.pl)} · správně ${f.ok} z ${f.n}</span><span class="tnum"></span></div>`;
         if (f.on) h += `<div class="q">${esc(f.cur[0])}</div><div class="an"><small>Správná odpověď</small>${esc(f.cur[1])}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="fok">Správně</button><button class="bbad" data-act="fbad">Špatně / dál</button></div>`;
         else h += `<div class="q">Konec! ${nm(f.pl)}: ${f.ok} správných, +${f.ok} bodů.</div><button class="prim" data-act="fdone">Hotovo</button>`;
@@ -362,8 +401,7 @@ async function runMod(pair, join) {
         const br = bracket(S.az, P()), nx = nextMatch(), started = S.az.win.some(w => w != null);
         h += `<div class="qc"><div class="q">Pavouk AZ-kvízu</div><div class="al">${br.map((m, j) => m ? `<div><span>${MATCH[j]}</span><b>${nm(m[0])} × ${nm(m[1])}${S.az.win[j] != null ? " → " + nm(S.az.win[j]) : ""}</b></div>` : "").join("")}</div>${P().length >= 4 && !started ? `<button data-act="draw">${S.az.order ? "Losovat znovu" : "Losovat dvojice"}</button>` : ""}</div>`;
         if (nx >= 0) h += `<button class="prim" data-act="play" data-k="${nx}">Hrát: ${MATCH[nx]} (${nm(br[nx][0])} × ${nm(br[nx][1])})</button>`;
-        else if (!S.az.fastDone) h += `<button class="prim" data-act="fstart">Rychlá minuta pro vítěze: ${nm(S.az.win[2])}</button><p class="note">60 sekund, co nejvíc otázek. Každá správná je bod.</p>`;
-        else h += `<div class="winm">AZ-kvíz vyhrál ${nm(S.az.win[2])}. Pokračuj dalším kolem nahoře.</div>`;
+        else h += `<div class="winm">AZ-kvíz vyhrál ${nm(S.az.win[2])}. Teď hraje sám o bonusy:</div><button class="prim" data-act="fstart">Rychlá minuta${S.az.fastDone ? " (znovu)" : ""}</button><p class="note">60 sekund, co nejvíc otázek. Každá správná je bod.</p><button class="prim" data-act="mstart">Mapa kraje</button><p class="note">Vybere si okres a dostane k němu pět otázek. Každá správná je bod.</p><button class="prim" data-act="sopen">Losování výhry</button><p class="note">Výhry běží na televizi, soutěžící je nevidí a řekne stop.</p>`;
         if (started) h += `<button data-act="azreset">Začít AZ-kvíz od začátku</button>`;
       }
     } else if (S.part === "score") {
@@ -401,7 +439,7 @@ async function runMod(pair, join) {
   document.addEventListener("click", e => {
     const el = e.target.closest("[data-act]"); if (!el || el.disabled) return; const a = el.dataset.act, k = el.dataset.k;
     const A = {
-      part: () => { const v = isNaN(+k) ? k : +k; sel = null; act(() => { S.part = v; if (v === "lobby") S.phase = v; else if (v === "pyr") S.phase = S.fast ? "fast" : S.pyr ? "pyr" : "az" }) },
+      part: () => { const v = isNaN(+k) ? k : +k; sel = null; act(() => { S.part = v; if (v === "lobby") S.phase = v; else if (v === "pyr") S.phase = S.mapr ? "map" : S.spin ? "spin" : S.fast ? "fast" : S.pyr ? "pyr" : "az" }) },
       sel: () => { sel = +k; if (S.pyr) { S.pyr.sel = sel; fx("show"); commit() } else render() }, popen: pOpen, pok: pGood, pbad: pBad,
       pshow: () => act(() => { S.pyr.cur.showA = !S.pyr.cur.showA }), ptimer: () => act(() => setTimer(S.pyr.cur.yn || S.pyr.cur.stage === "steal" ? 10 : 20)),
       pclose: () => act(() => { S.pyr.cur = null }), pturn: () => act(() => { S.pyr.turn = 1 - S.pyr.turn }),
@@ -411,9 +449,19 @@ async function runMod(pair, join) {
       play: () => { sel = null; act(() => { if (!S.az.order) S.az.order = P().map((_, i) => i); S.pyr = newPyr(+k); S.phase = "pyr"; fx("open") }) },
       pback: () => act(() => { const p = S.pyr; S.az.win[p.m] = p.pl[p.win]; S.pyr = null; S.phase = "az" }),
       fstart: () => act(() => { S.fast = { pl: S.az.win[2], n: 0, ok: 0, on: true, cur: deck("fast", "uf") }; S.phase = "fast"; setTimer(60); fx("open") }),
+      mstart: () => act(() => { S.mapr = { pl: S.az.win[2], ok: null, i: 0, score: 0, stage: "pick", done: {}, showA: false }; S.phase = "map"; fx("open") }),
+      mpick: () => { act(() => { const m = S.mapr; m.ok = +k; m.i = 0; m.score = 0; m.stage = "ask"; m.showA = false; setTimer(20); fx("open") }); say(mq()[0]) },
+      mok: () => { mAns(true); if (S.mapr.stage === "ask") say(mq()[0]) }, mbad: () => { mAns(false); if (S.mapr.stage === "ask") say(mq()[0]) },
+      mshow: () => act(() => { S.mapr.showA = !S.mapr.showA }),
+      mmore: () => act(() => { S.mapr.stage = "pick"; S.mapr.ok = null }),
+      mend: () => act(() => { S.mapr = null; S.phase = "az" }),
+      sopen: () => act(() => { S.spin = { pl: S.az.win[2], on: false, prize: null }; S.phase = "spin" }),
+      sstart: () => act(() => { S.spin.on = true; S.spin.prize = null; fx("open") }),
+      sstop: () => act(() => { const L = data.prizes || PRIZES; S.spin.on = false; S.spin.prize = L[crypto.getRandomValues(new Uint32Array(1))[0] % L.length]; lg("Losování výhry: " + P()[S.spin.pl].name + " vyhrává " + S.spin.prize); fx("win") }),
+      send: () => act(() => { S.spin = null; S.phase = "az" }),
       fok: () => fNext(true), fbad: () => fNext(false), fdone: () => act(() => { S.fast = null; S.phase = "az" }),
       azreset: () => sheet(`<h3>Začít AZ-kvíz od začátku?</h3><p class="note">Smaže výsledky semifinále i finále. Body zůstanou.</p><div class="big2"><button class="bbad" data-act="azresetY">Ano</button><button data-act="x">Ne</button></div>`),
-      azresetY: () => { closeSheet(); act(() => { S.az = { order: null, win: [null, null, null], fastDone: false }; S.pyr = null; S.fast = null; S.phase = "az" }) },
+      azresetY: () => { closeSheet(); act(() => { S.az = { order: null, win: [null, null, null], fastDone: false }; S.pyr = null; S.fast = null; S.mapr = null; S.spin = null; S.phase = "az" }) },
       startq: () => startQ(+k), showans: showAns, qtimer: () => act(() => setTimer(DUR[QL[S.qi].t] || 30)),
       truthK: () => setTruth(QL[S.qi].a), truthN: () => { const v = num($("tin").value); if (v === null) { $("tin").focus(); return } $("tin").blur(); setTruth(v) },
       truthW: () => setTruth(k), truthA: () => setTruth(+k), truthO: () => { const v = mOrd.slice(); mOrd = []; setTruth(v) }, truthX: () => { setTruth(null) },
@@ -498,7 +546,7 @@ async function runPlayer(arg) {
     const P = st.players, head = `<div class="me p${me}"><span class="sp">${esc(P[me].name)}</span><span class="sc">${P[me].score} b</span><button data-pa="chg">Změnit</button></div>`;
     let h = head;
     if (st.phase === "lobby") h += `<div class="center"><h1>Jste ve hře</h1><p class="note">Sledujte televizi, za chvíli začínáme.</p></div>`;
-    else if (st.phase === "pyr" || st.phase === "az" || st.phase === "fast") h += `<div class="center"><h1>${esc(st.azName || "AZ-kvíz")}</h1><p class="note">Hraje se nahlas, sledujte televizi.</p></div>`;
+    else if (["pyr", "az", "fast", "map", "spin"].includes(st.phase)) h += `<div class="center"><h1>${esc(st.azName || "AZ-kvíz")}</h1><p class="note">Hraje se nahlas, sledujte televizi.</p></div>`;
     else if (st.phase === "score" || st.phase === "end") h += `<div class="center"><h1>${P[me].score} bodů</h1><p class="note">Pořadí je na televizi.</p></div>`;
     else {
       const q = st.q, names = q.items || st.names || [];

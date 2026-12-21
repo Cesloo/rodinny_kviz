@@ -197,3 +197,17 @@ select{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px so
 .codes.small .qcap{font-size:.95vw;margin-top:.2vh;color:var(--mut)}
 .codes.big .qr,.codes.big>div:last-child .qr{width:15vw;max-width:36vh}
 .lobby{grid-template-columns:1fr auto}
+
+.mapr{grid-template-columns:1.1fr 1fr;gap:2vw;align-items:center}
+.mapw svg{width:100%;height:auto;max-height:76vh}
+.okr polygon{fill:#24407e;stroke:#0a1a3f;stroke-width:4;transition:fill .4s}
+.okr text{fill:#fff;font-size:19px;font-weight:800}
+.okr text.sc{font-size:17px;fill:var(--gold)}
+.okr.dn polygon{fill:#0f5a3a}
+.okr.on polygon{fill:var(--gold)}.okr.on text{fill:#08132e}
+.mapq{display:grid;gap:2vh}
+.mapq p{font-size:2vw;color:var(--mut)}
+.spin{place-items:center;text-align:center}
+.spin p{font-size:2.4vw;color:var(--mut)}
+.spin h1{font-size:7vw;font-weight:800;color:var(--gold);min-height:1.2em;line-height:1.1}
+.spin h1.won{font-size:8vw;animation:up .5s ease-out}
