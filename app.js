@@ -156,6 +156,7 @@ async function runTV(arg) {
   document.addEventListener("keydown", e => { if (e.key === "Enter" && started && document.activeElement !== $("gob")) tog() });
   let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
   $("got").textContent = "Čekám na moderátora…";
+  openBus("join|" + code, b).then(jb => { const pj = () => jb.pub("j", { room: secret, b }, true); pj(); setInterval(pj, 30000) }).catch(() => { });
   bus.on("s", m => { if (m.sid !== sid) { sid = m.sid; lastN = -1 } if (m.n < lastN) return; lastN = m.n; st = m; lastAt = Date.now(); $("got").textContent = "Připraveno. Stiskněte tlačítko a hrajeme."; draw() });
   setInterval(() => { bus.pub("a", { k: "hi", r: "tv" }); $("conn").textContent = "Kódy pro připojení: klikněte nebo stiskněte OK · kód hry " + code + (!bus.ok ? " · bez spojení…" : Date.now() - lastAt > 12000 ? " · čekám na moderátora" : "") }, 4000);
   $("conn").textContent = "Kód hry " + code;
