@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "22", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "23", ROOM = "klimkovice-rodinny-kviz-2026";
 let lastPlay = 0; const played = () => { lastPlay = Date.now() }, busy = () => Date.now() - lastPlay < 600000; /* uprostřed hry se stránka sama neobnovuje */
 const awake = () => { let w = null; const go = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible" && (!w || w.released)) w = await navigator.wakeLock.request("screen") } catch (e) { } }; go(); document.addEventListener("click", go); document.addEventListener("visibilitychange", go) };
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && !busy()) { let at = 0; try { at = +sessionStorage.getItem("rk.up") || 0 } catch (e) { } if (new URLSearchParams(location.search).get("v") !== t || Date.now() - at > 60000) { try { sessionStorage.setItem("rk.up", Date.now()) } catch (e) { return } location.replace(location.pathname + "?v=" + t + "&r=" + Date.now() + location.hash) } } }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
@@ -123,34 +123,25 @@ function beep(f, d, type = "sine", v = .2, when = 0, to = 0) { const m = VOL && 
 function hiss(d, v, when, f0, f1, q = 1, type = "bandpass") { const m = VOL && mix(); if (!m) return; try { const n = AC.createBufferSource(), fl = AC.createBiquadFilter(), g = AC.createGain(), t = AC.currentTime + when; n.buffer = m.noise; n.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + d); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + d * .35); g.gain.exponentialRampToValueAtTime(.0008, t + d); n.connect(fl); fl.connect(g); g.connect(m.out); n.start(t, Math.random()); n.stop(t + d + .05) } catch (e) { } }
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 const bell = (n, when, v = .16, d = .9) => { beep(hz(n), d, "sine", v, when); beep(hz(n) * 2.01, d * .6, "sine", v * .35, when); beep(hz(n) * 3.98, d * .25, "sine", v * .18, when) };
-const brass = (n, when, d, v = .07) => { beep(hz(n), d, "sawtooth", v * .55, when); beep(hz(n) * 1.004, d, "triangle", v * 1.6, when) };
 const jing = (when, v = .05) => hiss(.09, v, when, 7800, 8600, 4);
-const clap = (d, v = .5) => { for (let t = 0; t < d; t += .016 + Math.random() * .03) hiss(.035, v * (.25 + Math.random() * .4) * Math.min(1, t * 3 + .3) * Math.min(1, (d - t) * 1.4), t, 900 + Math.random() * 1500, 900 + Math.random() * 900, 1.2) };
 let opn = 0;
 const SND = {
   open: () => { const k = [0, 2, 4, -1, 5][opn++ % 5]; hiss(.4, .09, 0, 500, 5200, 1.4); [72, 76, 79, 84].forEach((n, j) => bell(n + k, .1 + j * .075, .12 - j * .012, .8)) },
   pick: () => { bell(79, 0, .13, .35); bell(86, .06, .08, .4) },
   show: () => { hiss(.5, .07, 0, 4200, 700, 1.4); [67, 71, 74, 79].forEach((n, j) => bell(n, .06 + j * .05, .1, 1.1)) },
   sect: () => { [67, 72, 76, 74, 79].forEach((n, j) => bell(n, [0, .16, .32, .56, .72][j], .15, 1.2)); [48, 55].forEach((n, j) => beep(hz(n), .7, "triangle", .13, j * .56)); for (let j = 0; j < 8; j++) jing(j * .16, j % 2 ? .04 : .08) },
-  match: () => { [60, 64, 67].forEach((n, j) => brass(n, j * .13, .22)); [67, 72, 76].forEach(n => brass(n, .42, .9, .055)); hiss(.9, .05, .42, 6000, 9000, 1) },
+  match: () => { [67, 71, 74, 79, 83].forEach((n, j) => bell(n, j * .1, .13, 1)); bell(67, .5, .1, 1.3); jing(.4, .05); jing(.5, .05) },
   steal: () => { bell(76, 0, .13, .35); bell(70, .16, .13, .5); hiss(.3, .05, .1, 2500, 900, 1.5) },
-  black: () => { beep(90, .6, "sine", .35, 0, 42); hiss(.35, .1, 0, 400, 120, 1); beep(150, .4, "sawtooth", .05, .02, 80) },
+  black: () => { beep(hz(55), .5, "sine", .16, 0, hz(48)); bell(60, .12, .06, .6) },
   ok: () => { [72, 76, 79, 84].forEach((n, j) => bell(n, j * .08, .17, .7)); jing(.24, .08); jing(.34, .06) },
-  bad: () => { beep(hz(51), .32, "sawtooth", .1, 0, hz(49)); beep(hz(47), .6, "sawtooth", .1, .28, hz(43)) },
+  bad: () => { beep(hz(64), .28, "triangle", .13); beep(hz(60), .55, "triangle", .13, .22) },
   tick: () => { beep(1100, .05, "square", .05); beep(180, .08, "sine", .16) },
-  end: () => { beep(233, .8, "square", .07); beep(220, .8, "sawtooth", .07) },
+  end: () => { bell(72, 0, .13, .5); bell(67, .18, .13, .8) },
   pop: i => { bell([72, 74, 76, 79, 81][i % 5], 0, .13, .35); beep(260 + i * 30, .07, "sine", .16, 0, 520) },
   all: () => { [72, 76, 79].forEach(n => bell(n, .25, .1, 1)); bell(84, .4, .12, 1) },
-  win: () => { [[60, 0, .16], [60, .17, .16], [60, .34, .16], [64, .51, .34], [62, .86, .16], [64, 1.03, .16], [67, 1.2, 1.1]].forEach(([n, t, d]) => { brass(n, t, d, .075); brass(n + 7, t, d, .04); brass(n + 12, t, d, .03) }); for (let j = 0; j < 9; j++) jing(j * .17, .06); [79, 84, 88, 91].forEach((n, j) => bell(n, 1.25 + j * .09, .1, 1.3)) },
-  final: () => { SND.win(); clap(5, .55) },
-  drum: () => { for (let t = 0, j = 0; t < 2.1; j++, t += .048) { hiss(.06, .05 + t * .07, t, 1500, 900, .8); if (j % 2) beep(170, .05, "sine", .05 + t * .05, t, 120) } hiss(1.1, .22, 2.15, 6500, 4000, .5); beep(75, .6, "sine", .4, 2.15, 45) },
-  clap: () => clap(3.4, .6),
-  tada: () => { brass(60, 0, .16); brass(67, 0, .16); [60, 64, 67, 72].forEach(n => brass(n, .2, 1.1, .055)); hiss(.9, .08, .2, 5000, 8000, .8) },
-  buzz: () => { beep(110, .8, "sawtooth", .14); beep(116, .8, "square", .08) },
-  sad: () => [58, 57, 56, 55].forEach((n, j) => brass(n, j * .34, j === 3 ? 1.1 : .3, .085)),
-  bells: () => { for (let j = 0; j < 14; j++) jing(j * .15, j % 2 ? .09 : .15); [76, 79, 84, 83, 79, 76, 79].forEach((n, j) => bell(n, j * .3, .12, 1)) }
+  win: () => { [72, 76, 79, 76, 79, 84].forEach((n, j) => bell(n, [0, .14, .28, .5, .64, .82][j], .15, 1.1)); [60, 67, 72].forEach(n => beep(hz(n), 1.4, "triangle", .06, .82)); [88, 91, 96].forEach((n, j) => bell(n, 1.05 + j * .09, .07, 1.2)); for (let j = 0; j < 6; j++) jing(j * .16, .04) },
+  final: () => { SND.win(); [79, 84, 83, 86, 84, 88, 91].forEach((n, j) => bell(n, 1.9 + j * .17, .11, 1.3)); [60, 64, 67, 72].forEach(n => beep(hz(n), 1.6, "triangle", .05, 3)) }
 };
-const BOARD = [["clap", "Potlesk"], ["drum", "Bubny"], ["tada", "Tadá!"], ["sad", "Smůla"], ["buzz", "Bzučák"], ["bells", "Rolničky"]];
 const T = { id: -1, end: 0, total: 1, last: 99, done: true, sound: false };
 function syncTimer(t) { if (!t) return; if (t.id !== T.id) { T.id = t.id; T.total = t.sec || 1; T.end = t.sec ? performance.now() + t.tl * 1000 : 0; T.last = 99; T.done = !t.sec } }
 setInterval(() => {
@@ -290,7 +281,7 @@ async function runTV(arg) {
     } else if (st.phase === "spin" && st.spin) {
       const sp = st.spin, P = st.players;
       tb.innerHTML = `<h2>Losování výhry · ${esc(P[sp.pl].name)}</h2>`; sg.className = "stage";
-      sg.innerHTML = pyrSVG({ rows: 6, cells: Array(21).fill(null), cur: null }, sp.prize ? sp.k : -1, false) + (sp.prize ? `<div class="spinbox"><div class="meta"><span>Pole ${sp.k + 1} · <b>${esc(P[sp.pl].name)}</b> vyhrává</span></div><div class="qt won">${esc(sp.prize)}</div></div>` + flakes() : `<div class="spinbox"><div class="qt">${sp.on ? "Řekni STOP!" : "Pod každým polem je jedna výhra. Která bude tvoje?"}</div></div>`);
+      sg.innerHTML = pyrSVG({ rows: 7, cells: Array(28).fill(null), cur: null }, sp.prize ? sp.k : -1, false) + (sp.prize ? `<div class="spinbox"><div class="meta"><span>Pole ${sp.k + 1} · <b>${esc(P[sp.pl].name)}</b> vyhrává</span></div><div class="qt won">${esc(sp.prize)}</div></div>` + flakes() : `<div class="spinbox"><div class="qt">${sp.on ? "Řekni STOP!" : "Pod každým polem je jedna výhra. Která bude tvoje?"}</div></div>`);
     } else if (st.phase === "fast" && st.fast) {
       const f = st.fast, P = st.players;
       tb.innerHTML = `<h2>Rychlá minuta · ${esc(P[f.pl].name)}</h2>`; sg.className = "stage quiz fastst";
@@ -405,7 +396,7 @@ async function runMod(pair, join) {
   const pn = t => P()[S.pyr.pl[t]].name;
   const shuffled = n => { const o = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);[o[i], o[j]] = [o[j], o[i]] } return o };
   const deck = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k]; S.ord = S.ord || {}; let o = S.ord[k]; if (!o || o.length !== d.length || S[u] >= d.length) { o = S.ord[k] = shuffled(d.length); S[u] = 0 } const q = d[o[S[u]]]; S[u]++; return q };
-  const newPyr = m => { const pl = bracket(S.az, P())[m], rows = m === 2 ? 6 : 5; return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
+  const newPyr = m => { const pl = bracket(S.az, P())[m], rows = m === 2 ? 7 : 6; /* finále 28 polí jako v televizi, semifinále 21 */ return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
   const nextMatch = () => { const four = P().length >= 4; if (four && S.az.win[0] == null) return 0; if (four && S.az.win[1] == null) return 1; return S.az.win[2] == null ? 2 : -1 };
   function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { p.sel = null; const black = p.cells[k] === "x", q = black ? deck("yn", "uy") : deck("pyr", "un"); p.cur = { k, q: q[0], a: q[1], yn: black, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }); say(p.cur.q) }
   function pFinish() { const p = S.pyr, c = p.cur; c.stage = "done"; c.showA = true; p.turn = 1 - p.turn; setTimer(0); for (const t of [0, 1]) if (p.win === null && wins(p.cells, t, p.rows)) { p.win = t; hush(); P()[p.pl[t]].score += p.m === 2 ? 5 : 3; lg(p.label + ": vyhrává " + pn(t)); fx(p.m === 2 ? "final" : "win") } }
@@ -522,7 +513,7 @@ async function runMod(pair, join) {
       if (S.batch && S.batch.ri === S.part && !S.batch.eval && Object.keys(S.batch.store).length) h += `<div class="winm">${S.phase === "bdone" ? "Všichni mají hotovo." : "Zodpovězeno otázek: " + Object.keys(S.batch.store).length + "."}<button class="prim" data-act="beval" style="margin-top:10px;background:#08132e;color:#fff">Spustit vyhodnocení</button></div>`;
       h += `<div class="ql">${QL.map((x, i) => x.ri === S.part ? `<button data-act="startq" data-k="${i}" class="${S.done[i] ? "dn" : ""}"><i>${x.ii + 1}.</i><span>${esc(x.q)}</span></button>` : "").join("")}</div>`;
     }
-    h += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="snd">Zvuky</button><button data-act="set">Nastavení</button></div>`;
+    h += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="set">Nastavení</button></div>`;
     app.innerHTML = `<div class="ph">${h}</div>`; syncTimer({ id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - Date.now()) / 1000) });
   }
 
@@ -547,7 +538,7 @@ async function runMod(pair, join) {
       mend: () => act(() => { S.mapr = null; S.phase = "az" }),
       sopen: () => act(() => { S.spin = { pl: S.az.win[2], on: false, prize: null }; S.phase = "spin"; fx("sect") }),
       sstart: () => act(() => { S.spin.on = true; S.spin.prize = null; fx("open") }),
-      sstop: () => act(() => { const L = data.prizes || PRIZES; const rv = crypto.getRandomValues(new Uint32Array(2)); S.spin.on = false; S.spin.k = rv[1] % 21; S.spin.prize = L[rv[0] % L.length]; lg("Losování výhry: " + P()[S.spin.pl].name + " vyhrává " + S.spin.prize); fx("win") }),
+      sstop: () => act(() => { const L = data.prizes || PRIZES; const rv = crypto.getRandomValues(new Uint32Array(2)); S.spin.on = false; S.spin.k = rv[1] % 28; S.spin.prize = L[rv[0] % L.length]; lg("Losování výhry: " + P()[S.spin.pl].name + " vyhrává " + S.spin.prize); fx("win") }),
       send: () => act(() => { S.spin = null; S.phase = "az" }),
       fok: () => fNext(true), fbad: () => fNext(false), fdone: () => act(() => { S.fast = null; S.phase = "az" }),
       azreset: () => sheet(`<h3>Začít AZ-kvíz od začátku?</h3><p class="note">Smaže výsledky semifinále i finále. Body zůstanou.</p><div class="big2"><button class="bbad" data-act="azresetY">Ano</button><button data-act="x">Ne</button></div>`),
@@ -565,12 +556,12 @@ async function runMod(pair, join) {
       clink: () => { navigator.clipboard && navigator.clipboard.writeText(BASE + "#c").catch(() => { }); el.textContent = "Zkopírováno" },
       tsave: () => { tts = { off: !$("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); $("tmsg").textContent = "Uloženo." },
       ttest: async () => { A.tsave(); $("tmsg").textContent = "Zkouším…"; let r; try { await sayNow("Dobrý večer, vítejte u Klimkovického á zet kvízu."); r = tts.where === "mod" ? "Přehráno." : "Odesláno na televizi. Pokud nic nezazní, stiskni na televizi úvodní tlačítko, nebo přepni přehrávání na ovladač." } catch (e) { r = String(e.message || e) } if ($("tmsg")) $("tmsg").textContent = r },
-      snd: () => sheet(`<h3>Zvuky na televizi</h3><div class="pool">${BOARD.map(b => `<button data-act="sfx" data-k="${b[0]}">${b[1]}</button>`).join("")}</div><label>Hlasitost zvuků a znělek</label><div class="pool">${[[0, "Vypnuto"], [.45, "Tišší"], [1, "Normální"]].map(v => `<button data-act="svol" data-k="${v[0]}" style="${(S.vol ?? 1) === v[0] ? "border-color:var(--gold)" : ""}">${v[1]}</button>`).join("")}</div><button data-act="x">Zavřít</button>`),
-      sfx: () => { fx(k); commit() }, svol: () => { S.vol = +k; fx("pick"); commit(); A.snd() },
+      svol: () => { S.vol = +k; fx("pick"); commit(); el.parentNode.querySelectorAll("button").forEach(b => b.style.borderColor = b === el ? "var(--gold)" : "") },
       mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
       tvlink: () => { navigator.clipboard && navigator.clipboard.writeText(tvLink).catch(() => { }); el.textContent = "Zkopírováno" },
       set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první čtyři hrají AZ-kvíz)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
         <label>Sada otázek: ${esc(data.title || "")} (${(data.pyr || []).length} do pyramidy, ${QL.length} v kolech)<input type="file" id="qf" accept=".json,application/json"></label><button data-act="qdemo">Vrátit ukázkové otázky</button>
+        <h3>Znělky na televizi</h3><div class="pool">${[[0, "Vypnuto"], [.45, "Tišší"], [1, "Normální"]].map(v => `<button data-act="svol" data-k="${v[0]}" style="${(S.vol ?? 1) === v[0] ? "border-color:var(--gold)" : ""}">${v[1]}</button>`).join("")}</div>
         <h3>Čtení otázek hlasem (ElevenLabs)</h3><label><span><input type="checkbox" id="ton" ${tts.off ? "" : "checked"} style="width:auto"> Číst otázky nahlas</span></label><label>API klíč z ElevenLabs (zůstane jen v tomto zařízení)<input type="password" id="tk" value="${esc(tts.key)}" autocomplete="off"></label><label>ID hlasu (Voice ID)<input id="tv" value="${esc(tts.voice)}" autocomplete="off"></label><label>Přehrávat<select id="twh"><option value="tv" ${tts.where === "tv" ? "selected" : ""}>na televizi</option><option value="mod" ${tts.where === "mod" ? "selected" : ""}>na tomto zařízení</option></select></label><div class="row"><button data-act="tsave">Uložit hlas</button><button data-act="ttest">Vyzkoušet</button></div><p class="note" id="tmsg"></p>
         <button class="bbad" data-act="new">Nová hra (smaže skóre)</button><button data-act="x">Zavřít</button>`),
       psave: () => { const n = P().map((p, i) => ($("pn" + i).value.trim() || p.name)); closeSheet(); act(() => { n.forEach((x, i) => P()[i].name = x) }) },

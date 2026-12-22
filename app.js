@@ -2,7 +2,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id), app = $("app");
   const esc = (s) => String(s != null ? s : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const VER = "22", ROOM = "klimkovice-rodinny-kviz-2026";
+  const VER = "23", ROOM = "klimkovice-rodinny-kviz-2026";
   let lastPlay = 0;
   const played = () => {
     lastPlay = Date.now();
@@ -280,14 +280,7 @@
     beep(hz(n) * 2.01, d * 0.6, "sine", v * 0.35, when);
     beep(hz(n) * 3.98, d * 0.25, "sine", v * 0.18, when);
   };
-  const brass = (n, when, d, v = 0.07) => {
-    beep(hz(n), d, "sawtooth", v * 0.55, when);
-    beep(hz(n) * 1.004, d, "triangle", v * 1.6, when);
-  };
   const jing = (when, v = 0.05) => hiss(0.09, v, when, 7800, 8600, 4);
-  const clap = (d, v = 0.5) => {
-    for (let t = 0; t < d; t += 0.016 + Math.random() * 0.03) hiss(0.035, v * (0.25 + Math.random() * 0.4) * Math.min(1, t * 3 + 0.3) * Math.min(1, (d - t) * 1.4), t, 900 + Math.random() * 1500, 900 + Math.random() * 900, 1.2);
-  };
   let opn = 0;
   const SND = {
     open: () => {
@@ -309,9 +302,10 @@
       for (let j = 0; j < 8; j++) jing(j * 0.16, j % 2 ? 0.04 : 0.08);
     },
     match: () => {
-      [60, 64, 67].forEach((n, j) => brass(n, j * 0.13, 0.22));
-      [67, 72, 76].forEach((n) => brass(n, 0.42, 0.9, 0.055));
-      hiss(0.9, 0.05, 0.42, 6e3, 9e3, 1);
+      [67, 71, 74, 79, 83].forEach((n, j) => bell(n, j * 0.1, 0.13, 1));
+      bell(67, 0.5, 0.1, 1.3);
+      jing(0.4, 0.05);
+      jing(0.5, 0.05);
     },
     steal: () => {
       bell(76, 0, 0.13, 0.35);
@@ -319,9 +313,8 @@
       hiss(0.3, 0.05, 0.1, 2500, 900, 1.5);
     },
     black: () => {
-      beep(90, 0.6, "sine", 0.35, 0, 42);
-      hiss(0.35, 0.1, 0, 400, 120, 1);
-      beep(150, 0.4, "sawtooth", 0.05, 0.02, 80);
+      beep(hz(55), 0.5, "sine", 0.16, 0, hz(48));
+      bell(60, 0.12, 0.06, 0.6);
     },
     ok: () => {
       [72, 76, 79, 84].forEach((n, j) => bell(n, j * 0.08, 0.17, 0.7));
@@ -329,16 +322,16 @@
       jing(0.34, 0.06);
     },
     bad: () => {
-      beep(hz(51), 0.32, "sawtooth", 0.1, 0, hz(49));
-      beep(hz(47), 0.6, "sawtooth", 0.1, 0.28, hz(43));
+      beep(hz(64), 0.28, "triangle", 0.13);
+      beep(hz(60), 0.55, "triangle", 0.13, 0.22);
     },
     tick: () => {
       beep(1100, 0.05, "square", 0.05);
       beep(180, 0.08, "sine", 0.16);
     },
     end: () => {
-      beep(233, 0.8, "square", 0.07);
-      beep(220, 0.8, "sawtooth", 0.07);
+      bell(72, 0, 0.13, 0.5);
+      bell(67, 0.18, 0.13, 0.8);
     },
     pop: (i) => {
       bell([72, 74, 76, 79, 81][i % 5], 0, 0.13, 0.35);
@@ -349,44 +342,17 @@
       bell(84, 0.4, 0.12, 1);
     },
     win: () => {
-      [[60, 0, 0.16], [60, 0.17, 0.16], [60, 0.34, 0.16], [64, 0.51, 0.34], [62, 0.86, 0.16], [64, 1.03, 0.16], [67, 1.2, 1.1]].forEach(([n, t, d]) => {
-        brass(n, t, d, 0.075);
-        brass(n + 7, t, d, 0.04);
-        brass(n + 12, t, d, 0.03);
-      });
-      for (let j = 0; j < 9; j++) jing(j * 0.17, 0.06);
-      [79, 84, 88, 91].forEach((n, j) => bell(n, 1.25 + j * 0.09, 0.1, 1.3));
+      [72, 76, 79, 76, 79, 84].forEach((n, j) => bell(n, [0, 0.14, 0.28, 0.5, 0.64, 0.82][j], 0.15, 1.1));
+      [60, 67, 72].forEach((n) => beep(hz(n), 1.4, "triangle", 0.06, 0.82));
+      [88, 91, 96].forEach((n, j) => bell(n, 1.05 + j * 0.09, 0.07, 1.2));
+      for (let j = 0; j < 6; j++) jing(j * 0.16, 0.04);
     },
     final: () => {
       SND.win();
-      clap(5, 0.55);
-    },
-    drum: () => {
-      for (let t = 0, j = 0; t < 2.1; j++, t += 0.048) {
-        hiss(0.06, 0.05 + t * 0.07, t, 1500, 900, 0.8);
-        if (j % 2) beep(170, 0.05, "sine", 0.05 + t * 0.05, t, 120);
-      }
-      hiss(1.1, 0.22, 2.15, 6500, 4e3, 0.5);
-      beep(75, 0.6, "sine", 0.4, 2.15, 45);
-    },
-    clap: () => clap(3.4, 0.6),
-    tada: () => {
-      brass(60, 0, 0.16);
-      brass(67, 0, 0.16);
-      [60, 64, 67, 72].forEach((n) => brass(n, 0.2, 1.1, 0.055));
-      hiss(0.9, 0.08, 0.2, 5e3, 8e3, 0.8);
-    },
-    buzz: () => {
-      beep(110, 0.8, "sawtooth", 0.14);
-      beep(116, 0.8, "square", 0.08);
-    },
-    sad: () => [58, 57, 56, 55].forEach((n, j) => brass(n, j * 0.34, j === 3 ? 1.1 : 0.3, 0.085)),
-    bells: () => {
-      for (let j = 0; j < 14; j++) jing(j * 0.15, j % 2 ? 0.09 : 0.15);
-      [76, 79, 84, 83, 79, 76, 79].forEach((n, j) => bell(n, j * 0.3, 0.12, 1));
+      [79, 84, 83, 86, 84, 88, 91].forEach((n, j) => bell(n, 1.9 + j * 0.17, 0.11, 1.3));
+      [60, 64, 67, 72].forEach((n) => beep(hz(n), 1.6, "triangle", 0.05, 3));
     }
   };
-  const BOARD = [["clap", "Potlesk"], ["drum", "Bubny"], ["tada", "Tadá!"], ["sad", "Smůla"], ["buzz", "Bzučák"], ["bells", "Rolničky"]];
   const T = { id: -1, end: 0, total: 1, last: 99, done: true, sound: false };
   function syncTimer(t) {
     if (!t) return;
@@ -694,7 +660,7 @@
         const sp = st.spin, P = st.players;
         tb.innerHTML = `<h2>Losování výhry · ${esc(P[sp.pl].name)}</h2>`;
         sg.className = "stage";
-        sg.innerHTML = pyrSVG({ rows: 6, cells: Array(21).fill(null), cur: null }, sp.prize ? sp.k : -1, false) + (sp.prize ? `<div class="spinbox"><div class="meta"><span>Pole ${sp.k + 1} · <b>${esc(P[sp.pl].name)}</b> vyhrává</span></div><div class="qt won">${esc(sp.prize)}</div></div>` + flakes() : `<div class="spinbox"><div class="qt">${sp.on ? "Řekni STOP!" : "Pod každým polem je jedna výhra. Která bude tvoje?"}</div></div>`);
+        sg.innerHTML = pyrSVG({ rows: 7, cells: Array(28).fill(null), cur: null }, sp.prize ? sp.k : -1, false) + (sp.prize ? `<div class="spinbox"><div class="meta"><span>Pole ${sp.k + 1} · <b>${esc(P[sp.pl].name)}</b> vyhrává</span></div><div class="qt won">${esc(sp.prize)}</div></div>` + flakes() : `<div class="spinbox"><div class="qt">${sp.on ? "Řekni STOP!" : "Pod každým polem je jedna výhra. Která bude tvoje?"}</div></div>`);
       } else if (st.phase === "fast" && st.fast) {
         const f = st.fast, P = st.players;
         tb.innerHTML = `<h2>Rychlá minuta · ${esc(P[f.pl].name)}</h2>`;
@@ -972,7 +938,7 @@
       return q;
     };
     const newPyr = (m) => {
-      const pl = bracket(S.az, P())[m], rows = m === 2 ? 6 : 5;
+      const pl = bracket(S.az, P())[m], rows = m === 2 ? 7 : 6;
       return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null };
     };
     const nextMatch = () => {
@@ -1304,7 +1270,7 @@
         if (S.batch && S.batch.ri === S.part && !S.batch.eval && Object.keys(S.batch.store).length) h2 += `<div class="winm">${S.phase === "bdone" ? "Všichni mají hotovo." : "Zodpovězeno otázek: " + Object.keys(S.batch.store).length + "."}<button class="prim" data-act="beval" style="margin-top:10px;background:#08132e;color:#fff">Spustit vyhodnocení</button></div>`;
         h2 += `<div class="ql">${QL.map((x, i) => x.ri === S.part ? `<button data-act="startq" data-k="${i}" class="${S.done[i] ? "dn" : ""}"><i>${x.ii + 1}.</i><span>${esc(x.q)}</span></button>` : "").join("")}</div>`;
       }
-      h2 += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="snd">Zvuky</button><button data-act="set">Nastavení</button></div>`;
+      h2 += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="set">Nastavení</button></div>`;
       app.innerHTML = `<div class="ph">${h2}</div>`;
       syncTimer({ id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - Date.now()) / 1e3) });
     }
@@ -1439,7 +1405,7 @@
           const L = data.prizes || PRIZES;
           const rv = crypto.getRandomValues(new Uint32Array(2));
           S.spin.on = false;
-          S.spin.k = rv[1] % 21;
+          S.spin.k = rv[1] % 28;
           S.spin.prize = L[rv[0] % L.length];
           lg("Losování výhry: " + P()[S.spin.pl].name + " vyhrává " + S.spin.prize);
           fx("win");
@@ -1554,19 +1520,11 @@
           }
           if ($("tmsg")) $("tmsg").textContent = r;
         },
-        snd: () => sheet(`<h3>Zvuky na televizi</h3><div class="pool">${BOARD.map((b) => `<button data-act="sfx" data-k="${b[0]}">${b[1]}</button>`).join("")}</div><label>Hlasitost zvuků a znělek</label><div class="pool">${[[0, "Vypnuto"], [0.45, "Tišší"], [1, "Normální"]].map((v) => {
-          var _a;
-          return `<button data-act="svol" data-k="${v[0]}" style="${((_a = S.vol) != null ? _a : 1) === v[0] ? "border-color:var(--gold)" : ""}">${v[1]}</button>`;
-        }).join("")}</div><button data-act="x">Zavřít</button>`),
-        sfx: () => {
-          fx(k);
-          commit();
-        },
         svol: () => {
           S.vol = +k;
           fx("pick");
           commit();
-          A.snd();
+          el.parentNode.querySelectorAll("button").forEach((b) => b.style.borderColor = b === el ? "var(--gold)" : "");
         },
         mlink: () => {
           navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => {
@@ -1580,6 +1538,10 @@
         },
         set: () => sheet(`<h3>Nastavení</h3><label>Hráči nebo týmy (2–5, první čtyři hrají AZ-kvíz)${P().map((p, i) => `<input id="pn${i}" value="${esc(p.name)}" maxlength="24">`).join("")}</label><div class="row"><button data-act="padd" ${P().length < 5 ? "" : "disabled"}>Přidat hráče</button><button data-act="pdel" ${P().length > 2 ? "" : "disabled"}>Ubrat posledního</button></div><button class="bok" data-act="psave">Uložit jména</button>
         <label>Sada otázek: ${esc(data.title || "")} (${(data.pyr || []).length} do pyramidy, ${QL.length} v kolech)<input type="file" id="qf" accept=".json,application/json"></label><button data-act="qdemo">Vrátit ukázkové otázky</button>
+        <h3>Znělky na televizi</h3><div class="pool">${[[0, "Vypnuto"], [0.45, "Tišší"], [1, "Normální"]].map((v) => {
+          var _a;
+          return `<button data-act="svol" data-k="${v[0]}" style="${((_a = S.vol) != null ? _a : 1) === v[0] ? "border-color:var(--gold)" : ""}">${v[1]}</button>`;
+        }).join("")}</div>
         <h3>Čtení otázek hlasem (ElevenLabs)</h3><label><span><input type="checkbox" id="ton" ${tts.off ? "" : "checked"} style="width:auto"> Číst otázky nahlas</span></label><label>API klíč z ElevenLabs (zůstane jen v tomto zařízení)<input type="password" id="tk" value="${esc(tts.key)}" autocomplete="off"></label><label>ID hlasu (Voice ID)<input id="tv" value="${esc(tts.voice)}" autocomplete="off"></label><label>Přehrávat<select id="twh"><option value="tv" ${tts.where === "tv" ? "selected" : ""}>na televizi</option><option value="mod" ${tts.where === "mod" ? "selected" : ""}>na tomto zařízení</option></select></label><div class="row"><button data-act="tsave">Uložit hlas</button><button data-act="ttest">Vyzkoušet</button></div><p class="note" id="tmsg"></p>
         <button class="bbad" data-act="new">Nová hra (smaže skóre)</button><button data-act="x">Zavřít</button>`),
         psave: () => {
