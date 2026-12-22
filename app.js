@@ -2,7 +2,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id), app = $("app");
   const esc = (s) => String(s != null ? s : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const VER = "21", ROOM = "klimkovice-rodinny-kviz-2026";
+  const VER = "22", ROOM = "klimkovice-rodinny-kviz-2026";
   let lastPlay = 0;
   const played = () => {
     lastPlay = Date.now();
@@ -22,7 +22,21 @@
   setTimeout(function chk() {
     fetch("version.txt?" + Date.now(), { cache: "no-store" }).then((r) => r.ok ? r.text() : "").then((t) => {
       t = t.trim();
-      if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t && !busy()) location.replace(location.pathname + "?v=" + t + location.hash);
+      if (t && /^[0-9]+$/.test(t) && t !== VER && !busy()) {
+        let at = 0;
+        try {
+          at = +sessionStorage.getItem("rk.up") || 0;
+        } catch (e) {
+        }
+        if (new URLSearchParams(location.search).get("v") !== t || Date.now() - at > 6e4) {
+          try {
+            sessionStorage.setItem("rk.up", Date.now());
+          } catch (e) {
+            return;
+          }
+          location.replace(location.pathname + "?v=" + t + "&r=" + Date.now() + location.hash);
+        }
+      }
     }).catch(() => {
     });
     setTimeout(chk, 45e3);

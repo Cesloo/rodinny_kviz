@@ -6,10 +6,10 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "21", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "22", ROOM = "klimkovice-rodinny-kviz-2026";
 let lastPlay = 0; const played = () => { lastPlay = Date.now() }, busy = () => Date.now() - lastPlay < 600000; /* uprostřed hry se stránka sama neobnovuje */
 const awake = () => { let w = null; const go = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible" && (!w || w.released)) w = await navigator.wakeLock.request("screen") } catch (e) { } }; go(); document.addEventListener("click", go); document.addEventListener("visibilitychange", go) };
-setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && new URLSearchParams(location.search).get("v") !== t && !busy()) location.replace(location.pathname + "?v=" + t + location.hash) }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
+setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && !busy()) { let at = 0; try { at = +sessionStorage.getItem("rk.up") || 0 } catch (e) { } if (new URLSearchParams(location.search).get("v") !== t || Date.now() - at > 60000) { try { sessionStorage.setItem("rk.up", Date.now()) } catch (e) { return } location.replace(location.pathname + "?v=" + t + "&r=" + Date.now() + location.hash) } } }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
 const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081"];
 const BOV = new URLSearchParams(location.search).get("b");
 const BASE = location.origin + location.pathname + (BOV ? location.search : "?v=" + VER);
