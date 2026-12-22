@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "23", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "24", ROOM = "klimkovice-rodinny-kviz-2026";
 let lastPlay = 0; const played = () => { lastPlay = Date.now() }, busy = () => Date.now() - lastPlay < 600000; /* uprostřed hry se stránka sama neobnovuje */
 const awake = () => { let w = null; const go = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible" && (!w || w.released)) w = await navigator.wakeLock.request("screen") } catch (e) { } }; go(); document.addEventListener("click", go); document.addEventListener("visibilitychange", go) };
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && !busy()) { let at = 0; try { at = +sessionStorage.getItem("rk.up") || 0 } catch (e) { } if (new URLSearchParams(location.search).get("v") !== t || Date.now() - at > 60000) { try { sessionStorage.setItem("rk.up", Date.now()) } catch (e) { return } location.replace(location.pathname + "?v=" + t + "&r=" + Date.now() + location.hash) } } }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
@@ -80,11 +80,13 @@ function wins(cells, t, rows) {
 }
 const hexPts = (x, y, r) => [0, 1, 2, 3, 4, 5].map(j => { const a = Math.PI / 180 * (60 * j - 90); return (x + r * Math.cos(a)).toFixed(1) + "," + (y + r * Math.sin(a)).toFixed(1) }).join(" ");
 const cls = v => v === 0 ? "a" : v === 1 ? "b" : v === "x" ? "x" : "0";
+const LET = ["A", "B", "C", "Č", "D", "E", "F", "G", "H", "Ch", "I", "J", "K", "L", "M", "N", "O", "P", "R", "Ř", "S", "Š", "T", "U", "V", "W", "Z", "Ž"];
+const lab = (p, k) => p.m === 2 && p.rows === 7 ? LET[k] : k + 1; /* semifinále čísla, finále písmena */
 function pyrSVG(p, sel, act) {
   const rows = p.rows || 6, hw = rows * W / 2 + 10; let g = "";
   geo(rows).RC.forEach(([r, i], k) => {
     const x = (i - r / 2) * W, y = r * 75, cur = p.cur && p.cur.k === k && p.cur.stage !== "done";
-    g += `<g class="cell c${cls(p.cells[k])}${k === sel ? " pick" : ""}${k === sel || cur ? " on" : ""}"${act ? ` data-act="sel" data-k="${k}"` : ""}><polygon points="${hexPts(x, y, R - 2)}"/><text x="${x.toFixed(1)}" y="${y + 13}">${k + 1}</text></g>`;
+    g += `<g class="cell c${cls(p.cells[k])}${k === sel ? " pick" : ""}${k === sel || cur ? " on" : ""}"${act ? ` data-act="sel" data-k="${k}"` : ""}><polygon points="${hexPts(x, y, R - 2)}"/><text x="${x.toFixed(1)}" y="${y + 13}">${lab(p, k)}</text></g>`;
   });
   return `<svg viewBox="${-hw} -58 ${2 * hw} ${(rows - 1) * 75 + 116}" role="img" aria-label="Herní pyramida">${g}</svg>`;
 }
@@ -292,7 +294,7 @@ async function runTV(arg) {
       let h = pyrSVG(p, c ? -1 : p.sel ?? -1, false);
       if (c) {
         const who = c.stage === "steal" ? "Šance pro soupeře: " : c.stage === "done" ? "" : "Odpovídá: ";
-        h += `<div id="qbox" class="${c.stage === "done" ? "" : c.team ? "pb" : "pa"}"><div class="meta"><span>Pole ${c.k + 1}${c.yn ? " · ano, nebo ne?" : ""}<br>${c.stage === "done" ? "<b>" + esc(c.res || "") + "</b>" : who + "<b>" + pn(c.team) + "</b>"}</span><span class="tnum"></span></div><div class="qt">${esc(c.q)}</div>${c.a ? `<div class="ansl">${esc(c.a)}</div>` : ""}${c.stage !== "done" ? '<div class="tbarw"><i></i></div>' : ""}</div>`;
+        h += `<div id="qbox" class="${c.stage === "done" ? "" : c.team ? "pb" : "pa"}"><div class="meta"><span>${p.m === 2 ? "Písmeno" : "Pole"} ${lab(p, c.k)}${c.yn ? " · ano, nebo ne?" : c.fin && c.stage !== "done" ? " · odpověď začíná na <b>" + lab(p, c.k) + "</b>" : ""}<br>${c.stage === "done" ? "<b>" + esc(c.res || "") + "</b>" : who + "<b>" + pn(c.team) + "</b>"}</span><span class="tnum"></span></div><div class="qt">${esc(c.q)}</div>${c.a ? `<div class="ansl">${esc(c.a)}</div>` : ""}${c.stage !== "done" ? '<div class="tbarw"><i></i></div>' : ""}</div>`;
       }
       if (p.win !== null && (!c || c.stage === "done")) h += `<div class="over champ">${conf()}<div><h1>${pn(p.win)}<br>vítězí!</h1><p>${esc(p.label || "")}</p></div></div>`;
       sg.innerHTML = h;
@@ -365,7 +367,7 @@ async function runMod(pair, join) {
   const qTxt = q => q.q + (q.t === "abcd" ? " " + q.o.map((o, j) => ABCD[j] + ": " + o).join(". ") + "." : "");
   const ttsOn = () => !tts.off && tts.key && tts.voice;
   const peek = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k], o = S.ord && S.ord[k]; return o && o.length === d.length && S[u] < o.length ? d[o[S[u]]][0] : null };
-  const ahead = () => { if (!ttsOn()) return; let t = null; if (S.phase === "q" && S.stage === "ask" && QL[S.qi + 1] && QL[S.qi + 1].ri === QL[S.qi].ri) t = qTxt(QL[S.qi + 1]); else if (S.phase === "fast" && S.fast && S.fast.on) t = peek("fast", "uf"); else if (S.phase === "pyr") t = peek("pyr", "un"); else if (S.phase === "map" && S.mapr && S.mapr.stage === "ask" && S.mapr.i < 4) t = mapData()[S.mapr.ok][S.mapr.i + 1][0]; if (t) voiceGet(tts, t).catch(() => { }) };
+  const ahead = () => { if (!ttsOn()) return; let t = null; if (S.phase === "q" && S.stage === "ask" && QL[S.qi + 1] && QL[S.qi + 1].ri === QL[S.qi].ri) t = qTxt(QL[S.qi + 1]); else if (S.phase === "fast" && S.fast && S.fast.on) t = peek("fast", "uf"); else if (S.phase === "pyr") t = S.pyr && S.pyr.m === 2 && data.fin ? null : peek("pyr", "un"); else if (S.phase === "map" && S.mapr && S.mapr.stage === "ask" && S.mapr.i < 4) t = mapData()[S.mapr.ok][S.mapr.i + 1][0]; if (t) voiceGet(tts, t).catch(() => { }) };
   const hush = () => { sayN++; if (tts.where === "mod") voiceStop(); else if (bus && ttsOn()) bus.pub("aud", { stop: 1 }) };
   async function sayNow(text) { const u = await voiceGet(tts, text); if (tts.where === "mod") { voiceStop(); ttsAudio = new Audio(URL.createObjectURL(new Blob([u], { type: "audio/mpeg" }))); await ttsAudio.play() } else if (bus) await bus.pub("aud", { a: b64(u) }); return u.length / 8000 }
   const say = async text => {
@@ -396,12 +398,14 @@ async function runMod(pair, join) {
   const pn = t => P()[S.pyr.pl[t]].name;
   const shuffled = n => { const o = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);[o[i], o[j]] = [o[j], o[i]] } return o };
   const deck = (k, u) => { const d = data[k] && data[k].length ? data[k] : window.DEMO[k]; S.ord = S.ord || {}; let o = S.ord[k]; if (!o || o.length !== d.length || S[u] >= d.length) { o = S.ord[k] = shuffled(d.length); S[u] = 0 } const q = d[o[S[u]]]; S[u]++; return q };
-  const newPyr = m => { const pl = bracket(S.az, P())[m], rows = m === 2 ? 7 : 6; /* finále 28 polí jako v televizi, semifinále 21 */ return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
+  const newPyr = m => { const pl = bracket(S.az, P())[m], rows = 7; /* 28 polí v semifinále i ve finále, jako v televizi */ return { m, pl, rows, label: MATCH[m], cells: Array(geo(rows).N).fill(null), turn: 0, cur: null, win: null } };
   const nextMatch = () => { const four = P().length >= 4; if (four && S.az.win[0] == null) return 0; if (four && S.az.win[1] == null) return 1; return S.az.win[2] == null ? 2 : -1 };
-  function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { p.sel = null; const black = p.cells[k] === "x", q = black ? deck("yn", "uy") : deck("pyr", "un"); p.cur = { k, q: q[0], a: q[1], yn: black, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }); say(p.cur.q) }
+  /* finále: ke každému písmenu vlastní otázky, odpověď na písmeno začíná */
+  const finQ = k => { const a = data.fin && data.fin[LET[k]]; if (!a || !a.length) return null; if (S.fseed == null) S.fseed = crypto.getRandomValues(new Uint32Array(1))[0] % 9973; return a[(S.fseed + (S.fseed >> (k % 12)) + ((S.fu || {})[k] || 0)) % a.length] };
+  function pOpen() { const p = S.pyr; if (sel === null || p.cells[sel] === 0 || p.cells[sel] === 1) return; const k = sel; sel = null; act(() => { p.sel = null; const black = p.cells[k] === "x", fq = !black && p.m === 2 ? finQ(k) : null, q = black ? deck("yn", "uy") : fq || deck("pyr", "un"); if (fq) { S.fu = S.fu || {}; S.fu[k] = (S.fu[k] || 0) + 1 } p.cur = { k, q: q[0], a: q[1], yn: black, fin: !!fq, stage: "ask", team: p.turn, showA: false }; setTimer(black ? 10 : 20); fx("open") }); say(p.cur.q) }
   function pFinish() { const p = S.pyr, c = p.cur; c.stage = "done"; c.showA = true; p.turn = 1 - p.turn; setTimer(0); for (const t of [0, 1]) if (p.win === null && wins(p.cells, t, p.rows)) { p.win = t; hush(); P()[p.pl[t]].score += p.m === 2 ? 5 : 3; lg(p.label + ": vyhrává " + pn(t)); fx(p.m === 2 ? "final" : "win") } }
-  const pGood = () => (hush(), act)(() => { const p = S.pyr, c = p.cur; p.cells[c.k] = c.team; c.res = pn(c.team) + " bere pole"; lg(p.label + ", pole " + (c.k + 1) + ": " + pn(c.team) + " správně – " + c.q); fx("ok"); pFinish() });
-  const pBad = () => (hush(), act)(() => { const p = S.pyr, c = p.cur; fx("bad"); lg(p.label + ", pole " + (c.k + 1) + ": " + pn(c.team) + " špatně – " + c.q); if (c.yn) { p.cells[c.k] = 1 - c.team; c.res = "Pole získává " + pn(1 - c.team); pFinish() } else if (c.stage === "ask") { c.stage = "steal"; c.team = 1 - c.team; setTimer(10); fx("steal") } else { p.cells[c.k] = "x"; c.res = "Pole zčernalo"; fx("black"); pFinish() } });
+  const pGood = () => (hush(), act)(() => { const p = S.pyr, c = p.cur; p.cells[c.k] = c.team; c.res = pn(c.team) + " bere pole"; lg(p.label + ", pole " + lab(p, c.k) + ": " + pn(c.team) + " správně – " + c.q); fx("ok"); pFinish() });
+  const pBad = () => (hush(), act)(() => { const p = S.pyr, c = p.cur; fx("bad"); lg(p.label + ", pole " + lab(p, c.k) + ": " + pn(c.team) + " špatně – " + c.q); if (c.yn) { p.cells[c.k] = 1 - c.team; c.res = "Pole získává " + pn(1 - c.team); pFinish() } else if (c.stage === "ask") { c.stage = "steal"; c.team = 1 - c.team; setTimer(10); fx("steal") } else { p.cells[c.k] = "x"; c.res = "Pole zčernalo"; fx("black"); pFinish() } });
   const mapData = () => data.map && data.map.length === OKR.length ? data.map : OKR.map(o => o.q);
   const mq = () => mapData()[S.mapr.ok][S.mapr.i];
   const mAns = ok => act(() => { const m = S.mapr; lg("Mapa kraje, " + OKR[m.ok].n + ": " + (ok ? "správně" : "špatně") + " – " + mq()[0]); if (ok) { m.score++; P()[m.pl].score++ } fx(ok ? "ok" : "bad"); m.showA = false; if (m.i < 4) { m.i++; setTimer(20) } else { m.stage = "done"; m.done[m.ok] = m.score; setTimer(0) } });
@@ -472,9 +476,9 @@ async function runMod(pair, join) {
         h += `<p class="note">${esc(p.label)} · ${tn(0)} × ${tn(1)}</p>`;
         if (p.win !== null && (!c || c.stage === "done")) h += `<div class="winm">Vyhrává ${tn(p.win)} (+${p.m === 2 ? 5 : 3} b)<button class="prim" data-act="pback" style="margin-top:10px;background:#08132e;color:#fff">Zpět na pavouka</button></div>`;
         h += `<div class="turn p${p.turn}"><span class="sp">Na tahu: ${tn(p.turn)}</span><button data-act="pturn">Přepnout</button></div>`;
-        if (c && c.stage !== "done") h += `<div class="qc" style="border-color:var(--${c.team ? "b" : "a"})"><div class="st"><span>Pole ${c.k + 1}${c.yn ? " · ano/ne" : ""} · ${c.stage === "steal" ? "šance pro soupeře: " : "odpovídá: "}${tn(c.team)}</span><span class="tnum"></span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Správná odpověď</small>${esc(c.a)}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="pok">Správně</button><button class="bbad" data-act="pbad">Špatně</button></div><div class="row"><button data-act="pshow">${c.showA ? "Skrýt odpověď na TV" : "Ukázat odpověď na TV"}</button><button data-act="ptimer">Znovu spustit čas</button></div><p class="note">${c.yn ? "Špatná odpověď na ano/ne dá pole soupeři." : c.stage === "ask" ? "Po „Špatně“ dostane šanci soupeř." : "Po „Špatně“ pole zčerná."}</p></div>`;
+        if (c && c.stage !== "done") h += `<div class="qc" style="border-color:var(--${c.team ? "b" : "a"})"><div class="st"><span>Pole ${lab(p, c.k)}${c.yn ? " · ano/ne" : c.fin ? " · začíná na " + lab(p, c.k) : ""} · ${c.stage === "steal" ? "šance pro soupeře: " : "odpovídá: "}${tn(c.team)}</span><span class="tnum"></span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Správná odpověď</small>${esc(c.a)}</div><div class="tbarw"><i></i></div><div class="big2"><button class="bok" data-act="pok">Správně</button><button class="bbad" data-act="pbad">Špatně</button></div><div class="row"><button data-act="pshow">${c.showA ? "Skrýt odpověď na TV" : "Ukázat odpověď na TV"}</button><button data-act="ptimer">Znovu spustit čas</button></div><p class="note">${c.yn ? "Špatná odpověď na ano/ne dá pole soupeři." : c.stage === "ask" ? "Po „Špatně“ dostane šanci soupeř." : "Po „Špatně“ pole zčerná."}</p></div>`;
         else if (c) h += `<div class="qc"><div class="st"><span>${esc(c.res || "")}</span></div><div class="q">${esc(c.q)}</div><div class="an"><small>Odpověď</small>${esc(c.a)}</div><button class="prim" data-act="pclose">${p.win !== null ? "Zavřít otázku" : "Další tah – " + tn(p.turn)}</button></div>`;
-        else if (p.win === null) h += `<div class="bd">${pyrSVG(p, sel, true)}</div>${sel !== null && p.cells[sel] === "x" ? '<p class="note">Černé pole: padne otázka ano/ne.</p>' : ""}<button class="prim" data-act="popen" ${sel !== null ? "" : "disabled"}>${sel !== null ? "Zobrazit otázku pro pole " + (sel + 1) : "Ťukni na pole, které si hráč vybral"}</button>`;
+        else if (p.win === null) h += `<div class="bd">${pyrSVG(p, sel, true)}</div>${sel !== null && p.cells[sel] === "x" ? '<p class="note">Černé pole: padne otázka ano/ne.</p>' : ""}<button class="prim" data-act="popen" ${sel !== null ? "" : "disabled"}>${sel !== null ? "Zobrazit otázku pro pole " + lab(p, sel) : "Ťukni na pole, které si hráč vybral"}</button>`;
         h += `<button data-act="preset">Zrušit tento zápas</button>`;
       } else {
         const br = bracket(S.az, P()), nx = nextMatch(), started = S.az.win.some(w => w != null);
@@ -521,7 +525,7 @@ async function runMod(pair, join) {
     const el = e.target.closest("[data-act]"); if (!el || el.disabled) return; const a = el.dataset.act, k = el.dataset.k;
     const A = {
       part: () => { const v = isNaN(+k) ? k : +k; sel = null; hush(); act(() => { if (S.part !== v) fx("sect"); S.part = v; if (v === "lobby") S.phase = v; else if (v === "pyr") S.phase = S.mapr ? "map" : S.spin ? "spin" : S.fast ? "fast" : S.pyr ? "pyr" : "az" }) },
-      sel: () => { sel = +k; if (S.pyr) { S.pyr.sel = sel; fx("pick"); commit() } else render() }, popen: pOpen, pok: pGood, pbad: pBad,
+      sel: () => { sel = +k; if (S.pyr) { S.pyr.sel = sel; fx("pick"); commit(); const fq = ttsOn() && S.pyr.m === 2 && S.pyr.cells[sel] === null && finQ(sel); if (fq) voiceGet(tts, fq[0]).catch(() => { }) } else render() }, popen: pOpen, pok: pGood, pbad: pBad,
       pshow: () => act(() => { S.pyr.cur.showA = !S.pyr.cur.showA }), ptimer: () => act(() => setTimer(S.pyr.cur.yn || S.pyr.cur.stage === "steal" ? 10 : 20)),
       pclose: () => act(() => { S.pyr.cur = null }), pturn: () => act(() => { S.pyr.turn = 1 - S.pyr.turn }),
       preset: () => sheet(`<h3>Zrušit tento zápas?</h3><p class="note">Vrátíš se na pavouka a zápas se dá rozehrát znovu.</p><div class="big2"><button class="bbad" data-act="presetY">Ano</button><button data-act="x">Ne</button></div>`),
@@ -643,8 +647,8 @@ async function runPlayer(arg) {
       const p = st.pyr, t = p.pl.indexOf(me), c = p.cur && p.cur.stage !== "done" ? p.cur : null, nm = i => esc(P[p.pl[i]].name);
       if (t < 0) h += hero(nm(0) + " × " + nm(1), p.win !== null ? "Vítězí " + nm(p.win) + "." : "Teď fandíš. Neradit!");
       else if (p.win !== null) h += hero(p.win === t ? "Vyhráváš!" : "Dnes to nevyšlo", p.win === t ? "Gratulujeme." : "V dalších kolech to doženeš.", p.win === t);
-      else if (c && c.team === t) { h += hero(c.stage === "steal" ? "Šance pro tebe!" : "Odpovídáš", "Řekni odpověď nahlas.", 1); buzz("a" + c.k + c.stage + p.turn) }
-      else if (!c && p.turn === t) { h += hero("Jsi na tahu", "Řekni číslo pole, které chceš.", 1); buzz("t" + JSON.stringify(p.cells)) }
+      else if (c && c.team === t) { h += hero(c.stage === "steal" ? "Šance pro tebe!" : "Odpovídáš", c.fin ? "Odpověď začíná na " + lab(p, c.k) + ". Řekni ji nahlas." : "Řekni odpověď nahlas.", 1); buzz("a" + c.k + c.stage + p.turn) }
+      else if (!c && p.turn === t) { h += hero("Jsi na tahu", p.m === 2 ? "Řekni písmeno, třeba K jako Karel." : "Řekni číslo pole, které chceš.", 1); buzz("t" + JSON.stringify(p.cells)) }
       else h += hero("Hraje soupeř", "Buď ve střehu, můžeš dostat šanci.");
     } else if (["fast", "map", "spin"].includes(st.phase)) {
       const pl = (st.phase === "fast" ? st.fast : st.phase === "map" ? st.mapr : st.spin || {}) || {}, mine = pl.pl === me, w = st.phase === "fast" ? "Rychlá minuta" : st.phase === "map" ? "Mapa kraje" : "Losování výhry";
