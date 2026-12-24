@@ -2,7 +2,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id), app = $("app");
   const esc = (s) => String(s != null ? s : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const VER = "25", ROOM = "klimkovice-rodinny-kviz-2026";
+  const VER = "26", ROOM = "klimkovice-rodinny-kviz-2026";
   let lastPlay = 0;
   const played = () => {
     lastPlay = Date.now();
@@ -99,10 +99,7 @@
       });
       c.on("connect", () => Object.keys(hs).forEach((s) => c.subscribe(topic + "/" + s, { qos: 1 })));
     });
-    await new Promise((res, rej) => {
-      cs.forEach((c) => c.once("connect", res));
-      setTimeout(() => rej(new Error("broker")), 12e3);
-    });
+    await new Promise((res) => cs.forEach((c) => c.once("connect", res)));
     return {
       on(sub, fn) {
         hs[sub] = fn;
@@ -499,7 +496,8 @@
     try {
       bus = await openBus(secret, b);
     } catch (e) {
-      $("got").textContent = "Nejde se připojit. Načtěte stránku znovu.";
+      const g = $("got") || $("conn");
+      if (g) g.textContent = "Nejde se připojit: " + String(e && e.message || e).slice(0, 160);
       return;
     }
     $("got").textContent = "Čekám na moderátora…";

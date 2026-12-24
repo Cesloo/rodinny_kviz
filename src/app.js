@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "25", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "26", ROOM = "klimkovice-rodinny-kviz-2026";
 let lastPlay = 0; const played = () => { lastPlay = Date.now() }, busy = () => Date.now() - lastPlay < 600000; /* uprostřed hry se stránka sama neobnovuje */
 const awake = () => { let w = null; const go = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible" && (!w || w.released)) w = await navigator.wakeLock.request("screen") } catch (e) { } }; go(); document.addEventListener("click", go); document.addEventListener("visibilitychange", go) };
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && !busy()) { let at = 0; try { at = +sessionStorage.getItem("rk.up") || 0 } catch (e) { } if (new URLSearchParams(location.search).get("v") !== t || Date.now() - at > 60000) { try { sessionStorage.setItem("rk.up", Date.now()) } catch (e) { return } location.replace(location.pathname + "?v=" + t + "&r=" + Date.now() + location.hash) } } }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
@@ -43,7 +43,7 @@ async function openBus(secret) {
     });
     c.on("connect", () => Object.keys(hs).forEach(s => c.subscribe(topic + "/" + s, { qos: 1 })));
   });
-  await new Promise((res, rej) => { cs.forEach(c => c.once("connect", res)); setTimeout(() => rej(new Error("broker")), 12000) });
+  await new Promise(res => cs.forEach(c => c.once("connect", res))); /* zkouší se pořád dokola, dokud se nespojí */
   return {
     on(sub, fn) { hs[sub] = fn; cs.forEach(c => { if (c.connected) c.subscribe(topic + "/" + sub, { qos: 1 }) }) },
     async pub(sub, obj, retain) {
@@ -216,7 +216,7 @@ async function runTV(arg) {
   $("gob").focus();
   $("stg").className = "stage lobby"; $("stg").innerHTML = `<div><h1>Rodinný kvíz</h1><p>Čeká se na moderátora. Naskenujte kód „Moderátor“.</p></div>${codes(true)}`;
 
-  let bus; try { bus = await openBus(secret, b) } catch (e) { $("got").textContent = "Nejde se připojit. Načtěte stránku znovu."; return }
+  let bus; try { bus = await openBus(secret, b) } catch (e) { const g = $("got") || $("conn"); if (g) g.textContent = "Nejde se připojit: " + String(e && e.message || e).slice(0, 160); return }
   $("got").textContent = "Čekám na moderátora…";
   let cms = LS.get("rk.tvms." + secret), cmd = LS.get("rk.tvmd." + secret);
   bus.on("ms", m => { if (m.S && m.cid !== "tv" && (!cms || m.rev >= cms.rev)) { cms = { cid: "tv", rev: m.rev, S: m.S }; LS.set("rk.tvms." + secret, cms) } });

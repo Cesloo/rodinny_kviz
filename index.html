@@ -8,14 +8,28 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
+<script>
+/* starší prohlížeče v televizích (2018-2021) */
+(function(w){
+w.globalThis||(w.globalThis=w);
+w.queueMicrotask||(w.queueMicrotask=function(f){Promise.resolve().then(f)});
+w.BigInt||(w.BigInt=function(x){return Number(x)});
+if(!w.AbortController){w.AbortController=function(){var l=[];this.signal={aborted:false,addEventListener:function(t,f){l.push(f)},removeEventListener:function(){},dispatchEvent:function(){}};this.abort=function(){this.signal.aborted=true;l.forEach(function(f){try{f({type:"abort"})}catch(e){}})}};w.AbortSignal=w.AbortSignal||function(){}}
+w.WeakRef||(w.WeakRef=function(o){this.deref=function(){return o}});
+w.FinalizationRegistry||(w.FinalizationRegistry=function(){this.register=this.unregister=function(){}});
+Array.prototype.flat||(Array.prototype.flat=function(){return [].concat.apply([],this)});
+Object.fromEntries||(Object.fromEntries=function(i){var o={};Array.from(i).forEach(function(e){o[e[0]]=e[1]});return o});
+"replaceChildren" in Element.prototype||(Element.prototype.replaceChildren=function(){this.innerHTML="";this.append.apply(this,arguments)});
+})(window);
+</script>
 <div id="app"></div>
 <div id="sheet" class="sheet hide"></div>
-<script src="vendor/mqtt.min.js?v=25"></script>
-<script src="vendor/qrcode.js?v=25"></script>
-<script src="demo.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="vendor/mqtt.min.js?v=26"></script>
+<script src="vendor/qrcode.js?v=26"></script>
+<script src="demo.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
