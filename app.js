@@ -2,7 +2,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id), app = $("app");
   const esc = (s) => String(s != null ? s : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const VER = "24", ROOM = "klimkovice-rodinny-kviz-2026";
+  const VER = "25", ROOM = "klimkovice-rodinny-kviz-2026";
   let lastPlay = 0;
   const played = () => {
     lastPlay = Date.now();
@@ -608,8 +608,8 @@
       var _a, _b;
       syncTimer(st.timer);
       cams();
+      VOL = (_a = st.vol) != null ? _a : 1;
       if (st.fxId !== lastFx) {
-        VOL = (_a = st.vol) != null ? _a : 1;
         if (lastFx !== -1 && started && SND[st.fx]) {
           SND[st.fx]();
           lastSnd = Date.now();
@@ -1199,6 +1199,7 @@
       $("sheet").className = "sheet hide";
     };
     function render() {
+      var _a;
       const ae = document.activeElement;
       if (ae && ae.tagName === "INPUT" && app.contains(ae) && ae.dataset.keep) return;
       const now = Date.now(), tvOn = now - seenTV < 13e3, pOn = P().filter((_, i) => now - (seen[i] || 0) < 13e3).length;
@@ -1282,7 +1283,8 @@
         if (S.batch && S.batch.ri === S.part && !S.batch.eval && Object.keys(S.batch.store).length) h2 += `<div class="winm">${S.phase === "bdone" ? "Všichni mají hotovo." : "Zodpovězeno otázek: " + Object.keys(S.batch.store).length + "."}<button class="prim" data-act="beval" style="margin-top:10px;background:#08132e;color:#fff">Spustit vyhodnocení</button></div>`;
         h2 += `<div class="ql">${QL.map((x, i) => x.ri === S.part ? `<button data-act="startq" data-k="${i}" class="${S.done[i] ? "dn" : ""}"><i>${x.ii + 1}.</i><span>${esc(x.q)}</span></button>` : "").join("")}</div>`;
       }
-      h2 += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="set">Nastavení</button></div>`;
+      const vOn = !!ttsOn(), sOn = ((_a = S.vol) != null ? _a : 1) > 0, sw = (a, t, on, off) => `<button data-act="${a}" class="sw${on ? " on" : ""}" aria-pressed="${on}">${t}<small>${on ? "zapnuto" : off}</small></button>`;
+      h2 += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button>${sw("tgv", "Hlas", vOn, tts.key && tts.voice ? "vypnuto" : "chybí klíč")}${sw("tgs", "Zvuky", sOn, "vypnuto")}<button data-act="set">Nastavení</button></div>`;
       app.innerHTML = `<div class="ph">${h2}</div>`;
       syncTimer({ id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - Date.now()) / 1e3) });
     }
@@ -1498,10 +1500,9 @@
         }),
         undo: () => {
           if (hist.length) {
-            const n = S.n, r = S.rev;
+            const { n, rev, vol, volP, fxId } = S;
             S = JSON.parse(hist.pop());
-            S.n = n;
-            S.rev = r;
+            Object.assign(S, { n, rev, vol, volP, fxId });
             sel = null;
             mOrd = [];
             commit();
@@ -1521,6 +1522,7 @@
         tsave: () => {
           tts = { off: !$("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() };
           LS.set("rk.tts", tts);
+          render();
           $("tmsg").textContent = "Uloženo.";
         },
         ttest: async () => {
@@ -1534,6 +1536,30 @@
             r = String(e2.message || e2);
           }
           if ($("tmsg")) $("tmsg").textContent = r;
+        },
+        tgv: () => {
+          if (!tts.key || !tts.voice) {
+            A.set();
+            const m = $("tk");
+            if (m) m.scrollIntoView({ block: "center" });
+            return;
+          }
+          if (!tts.off) hush();
+          tts.off = !tts.off;
+          LS.set("rk.tts", tts);
+          if (tts.off) ttsErr = "";
+          render();
+        },
+        tgs: () => {
+          var _a, _b;
+          if (((_a = S.vol) != null ? _a : 1) > 0) {
+            S.volP = (_b = S.vol) != null ? _b : 1;
+            S.vol = 0;
+          } else {
+            S.vol = S.volP || 1;
+            fx("pick");
+          }
+          commit();
         },
         svol: () => {
           S.vol = +k;

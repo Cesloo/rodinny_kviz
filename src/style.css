@@ -283,3 +283,9 @@ select{font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px so
 #pv{width:100%;flex:1;min-height:0;height:60vh;object-fit:cover;border-radius:20px;background:#000}.mir{transform:scaleX(-1)}
 .land{display:none;background:var(--gold);color:#08132e;border-radius:12px;padding:10px;font-weight:800}
 @media (orientation:landscape) and (max-height:520px){.land{display:block}}
+
+.foot button{padding-left:4px;padding-right:4px;min-width:0}
+@media (max-width:379px){.foot{gap:5px;padding-left:8px;padding-right:8px}.foot button{font-size:13px}}
+.foot .sw{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.15;border:2px solid #4865a8;opacity:.8}
+.foot .sw small{font-size:12px;font-weight:600}
+.foot .sw.on{background:#0f5a3a;border-color:var(--ok);color:#fff;opacity:1}

@@ -6,7 +6,7 @@
    ===================================================================== */
 const $ = id => document.getElementById(id), app = $("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const VER = "24", ROOM = "klimkovice-rodinny-kviz-2026";
+const VER = "25", ROOM = "klimkovice-rodinny-kviz-2026";
 let lastPlay = 0; const played = () => { lastPlay = Date.now() }, busy = () => Date.now() - lastPlay < 600000; /* uprostřed hry se stránka sama neobnovuje */
 const awake = () => { let w = null; const go = async () => { try { if (navigator.wakeLock && document.visibilityState === "visible" && (!w || w.released)) w = await navigator.wakeLock.request("screen") } catch (e) { } }; go(); document.addEventListener("click", go); document.addEventListener("visibilitychange", go) };
 setTimeout(function chk() { fetch("version.txt?" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim(); if (t && /^[0-9]+$/.test(t) && t !== VER && !busy()) { let at = 0; try { at = +sessionStorage.getItem("rk.up") || 0 } catch (e) { } if (new URLSearchParams(location.search).get("v") !== t || Date.now() - at > 60000) { try { sessionStorage.setItem("rk.up", Date.now()) } catch (e) { return } location.replace(location.pathname + "?v=" + t + "&r=" + Date.now() + location.hash) } } }).catch(() => { }); setTimeout(chk, 45000) }, 4000);
@@ -262,7 +262,8 @@ async function runTV(arg) {
   let lastKey = "", scene = "", ansId = null, ansOld = [];
   function draw() {
     syncTimer(st.timer); cams();
-    if (st.fxId !== lastFx) { VOL = st.vol ?? 1; if (lastFx !== -1 && started && SND[st.fx]) { SND[st.fx](); lastSnd = Date.now() } lastFx = st.fxId }
+    VOL = st.vol ?? 1;
+    if (st.fxId !== lastFx) { if (lastFx !== -1 && started && SND[st.fx]) { SND[st.fx](); lastSnd = Date.now() } lastFx = st.fxId }
     if (st.phase === "q" && st.stage === "ask") { const n = st.answered, id = st.sid + st.q.id; if (ansId !== id) { ansId = id; ansOld = n } else if (started) { n.forEach((x, i) => { if (x && !ansOld[i]) SND.pop(i) }); if (n.some((x, i) => x && !ansOld[i]) && (st.q.allin || n.every(x => x))) SND.all() } ansOld = n } else ansId = null;
     const key = JSON.stringify([st.phase, st.players, st.pyr, st.q, st.stage, st.answered, st.ans, st.truth, st.gain, st.tip, st.link, st.az, st.fast, st.mapr, st.spin && [st.spin.on, st.spin.prize]]);
     if (key === lastKey) return; lastKey = key; if (st.phase !== "lobby") played();
@@ -517,7 +518,8 @@ async function runMod(pair, join) {
       if (S.batch && S.batch.ri === S.part && !S.batch.eval && Object.keys(S.batch.store).length) h += `<div class="winm">${S.phase === "bdone" ? "Všichni mají hotovo." : "Zodpovězeno otázek: " + Object.keys(S.batch.store).length + "."}<button class="prim" data-act="beval" style="margin-top:10px;background:#08132e;color:#fff">Spustit vyhodnocení</button></div>`;
       h += `<div class="ql">${QL.map((x, i) => x.ri === S.part ? `<button data-act="startq" data-k="${i}" class="${S.done[i] ? "dn" : ""}"><i>${x.ii + 1}.</i><span>${esc(x.q)}</span></button>` : "").join("")}</div>`;
     }
-    h += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button><button data-act="set">Nastavení</button></div>`;
+    const vOn = !!ttsOn(), sOn = (S.vol ?? 1) > 0, sw = (a, t, on, off) => `<button data-act="${a}" class="sw${on ? " on" : ""}" aria-pressed="${on}">${t}<small>${on ? "zapnuto" : off}</small></button>`;
+    h += `<div class="foot"><button data-act="undo" ${hist.length ? "" : "disabled"}>Zpět</button>${sw("tgv", "Hlas", vOn, tts.key && tts.voice ? "vypnuto" : "chybí klíč")}${sw("tgs", "Zvuky", sOn, "vypnuto")}<button data-act="set">Nastavení</button></div>`;
     app.innerHTML = `<div class="ph">${h}</div>`; syncTimer({ id: S.timer.id, sec: S.timer.sec, tl: Math.max(0, (S.timer.end - Date.now()) / 1000) });
   }
 
@@ -554,12 +556,14 @@ async function runMod(pair, join) {
       showscore: () => act(() => { S.phase = "score"; fx("show") }), end: () => act(() => { S.phase = "end"; fx("final") }),
       adj: () => sheet(`<h3>Upravit body: ${esc(P()[+k].name)}</h3><div class="big2"><button class="bok" data-act="adjP" data-k="${k}">+1</button><button class="bbad" data-act="adjM" data-k="${k}">−1</button></div><button data-act="x">Hotovo</button>`),
       adjP: () => act(() => { P()[+k].score++ }), adjM: () => act(() => { P()[+k].score-- }),
-      undo: () => { if (hist.length) { const n = S.n, r = S.rev; S = JSON.parse(hist.pop()); S.n = n; S.rev = r; sel = null; mOrd = []; commit() } },
+      undo: () => { if (hist.length) { const { n, rev, vol, volP, fxId } = S; S = JSON.parse(hist.pop()); Object.assign(S, { n, rev, vol, volP, fxId }); sel = null; mOrd = []; commit() } },
       qr: () => sheet(`<h3>Kód pro hráče</h3><div class="qr">${qrSvg(link)}</div><button data-act="plink">Zkopírovat odkaz</button><button data-act="x">Zavřít</button>`),
       plink: () => { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => { }); el.textContent = "Zkopírováno" },
       clink: () => { navigator.clipboard && navigator.clipboard.writeText(BASE + "#c").catch(() => { }); el.textContent = "Zkopírováno" },
-      tsave: () => { tts = { off: !$("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); $("tmsg").textContent = "Uloženo." },
+      tsave: () => { tts = { off: !$("ton").checked, where: $("twh").value, key: $("tk").value.trim(), voice: $("tv").value.trim() }; LS.set("rk.tts", tts); render(); $("tmsg").textContent = "Uloženo." },
       ttest: async () => { A.tsave(); $("tmsg").textContent = "Zkouším…"; let r; try { await sayNow("Dobrý večer, vítejte u Klimkovického á zet kvízu."); r = tts.where === "mod" ? "Přehráno." : "Odesláno na televizi. Pokud nic nezazní, stiskni na televizi úvodní tlačítko, nebo přepni přehrávání na ovladač." } catch (e) { r = String(e.message || e) } if ($("tmsg")) $("tmsg").textContent = r },
+      tgv: () => { if (!tts.key || !tts.voice) { A.set(); const m = $("tk"); if (m) m.scrollIntoView({ block: "center" }); return } if (!tts.off) hush(); tts.off = !tts.off; LS.set("rk.tts", tts); if (tts.off) ttsErr = ""; render() },
+      tgs: () => { if ((S.vol ?? 1) > 0) { S.volP = S.vol ?? 1; S.vol = 0 } else { S.vol = S.volP || 1; fx("pick") } commit() },
       svol: () => { S.vol = +k; fx("pick"); commit(); el.parentNode.querySelectorAll("button").forEach(b => b.style.borderColor = b === el ? "var(--gold)" : "") },
       mlink: () => { navigator.clipboard && navigator.clipboard.writeText(modLink).catch(() => { }); el.textContent = "Zkopírováno" },
       tvlink: () => { navigator.clipboard && navigator.clipboard.writeText(tvLink).catch(() => { }); el.textContent = "Zkopírováno" },

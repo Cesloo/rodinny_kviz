@@ -1749,3 +1749,38 @@ select {
     display: block;
   }
 }
+.foot button {
+  padding-left: 4px;
+  padding-right: 4px;
+  min-width: 0;
+}
+@media (max-width: 379px) {
+  .foot {
+    gap: 5px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .foot button {
+    font-size: 13px;
+  }
+}
+.foot .sw {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+  border: 2px solid #4865a8;
+  opacity: .8;
+}
+.foot .sw small {
+  font-size: 12px;
+  font-weight: 600;
+}
+.foot .sw.on {
+  background: #0f5a3a;
+  border-color: var(--ok);
+  color: #fff;
+  opacity: 1;
+}
