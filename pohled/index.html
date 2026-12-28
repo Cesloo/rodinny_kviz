@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Zamčená stránka</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#23201c;color:#f6f1e8;font:18px/1.5 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}</style></head>
+<body><p id="p">Zamčená stránka</p><script>
+(async () => { const p = document.getElementById('p'), h = location.hash.slice(1); if (!h) return;
+  try { p.textContent = 'Načítám, asi 3 MB'; const k = Uint8Array.from(atob(h.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), r = await fetch('m.bin?v=0ad493373f'); if (!r.ok) throw new Error('stahování ' + r.status);
+    const b = await r.arrayBuffer(), key = await crypto.subtle.importKey('raw', k, 'AES-GCM', false, ['decrypt']), d = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)), t = await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    document.open(); document.write(t); document.close(); } catch (e) { p.textContent = 'Nepovedlo se otevřít. Zkontroluj, že máš celý odkaz a signál. (' + e.name + ')'; } })();
+</script></body></html>
